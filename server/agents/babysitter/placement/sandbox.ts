@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, posix, relative } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { promisify } from 'node:util'
-import type { SandboxExecOptions, SandboxExecResult, SandboxFileEntry, SandboxProcess, SandboxRuntime, SandboxRuntimeInput, SandboxSession } from 'vite-hub/sandbox'
+import type { SandboxExecOptions, SandboxExecResult, SandboxFileEntry, SandboxProcess, SandboxRuntime, SandboxRuntimeInput, SandboxSession, SandboxSpawnOptions } from 'vite-hub/sandbox'
 import { exitCode, must, q, runScript, withProducer, type RunResult, type ScriptTransport } from './ssh.ts'
 import { parse, stringify, type TomlPrimitive } from 'smol-toml'
 
@@ -322,7 +322,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
 
   const shell = (script: string, what: string, runOptions: Parameters<typeof runScript>[2] = {}) => must(transport, script, what, runOptions)
 
-  const spawnProcess = async (command: string, args: readonly string[] = [], spawnOptions: SandboxExecOptions = {}): Promise<SandboxProcess> => {
+  const spawnProcess = async (command: string, args: readonly string[] = [], spawnOptions: SandboxSpawnOptions = {}): Promise<SandboxProcess> => {
     assertOpen()
     const name = `${run}/${randomUUID()}`
     const processEnvironment = environment(spawnOptions.env)
