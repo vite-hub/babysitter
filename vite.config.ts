@@ -9,7 +9,7 @@ export default defineConfig({
       host: 'node',
       env: {
         // A Docker build has no .git, so the image passes the revision in GIT_SHA, which gitCommit() reads first.
-        public: { releaseRevision: env({ mode: 'build', source: env.gitCommit() }) },
+        public: { releaseRevision: env({ source: env.gitCommit() }) },
         // Each value reads BABYSITTER_<NAME>, such as BABYSITTER_REPOS. A list takes commas or line breaks.
         server: {
           babysitter: {
