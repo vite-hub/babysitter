@@ -1,0 +1,9 @@
+[Unit]
+Description=Start a T3 review thread for each PR that asks for Maxi's review
+After=t3code.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/vitehub/babysitter/ops/review-requests/review-requests.mjs
+TimeoutStartSec=300
