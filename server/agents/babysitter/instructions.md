@@ -14,3 +14,12 @@ A `babysitter/repair-main-*` PR exists to repair failures on the base branch, so
 though they fail the same way on the base. For the `ci` and `publish preview packages` checks of
 vite-hub/vitehub, the host merges past a failure inherited from main; say so in the result and set
 reviewedHead.
+
+The squash merge lands the PR title on the base branch, and release tools build the changelog
+and version bump from it, so every PR title must be a conventional commit: `type(scope): summary`,
+lowercase after the colon, with `feat`, `fix`, `perf`, `refactor`, `docs`, `test`, `build`, `ci` or
+`chore`, and `!` before the colon for a breaking change. In every pass, read the title, and when it
+is not one, rename it with updatePullRequest before you set reviewedHead. Take the type and scope
+from the diff and keep the summary's meaning, as in `Print CLI output through readerly` →
+`feat(cli): print output through readerly`. Follow the repository's own format instead when its
+contributing guide or commitlint config asks for another. Name the rename in the result.
