@@ -73,6 +73,7 @@ const registryKey = Symbol.for('babysitter.passCgroup')
 export function passCgroupFromEnvironment(environment: NodeJS.ProcessEnv = process.env) {
   const name = environment.BABYSITTER_PASS_CGROUP
   if (!name) return
+  // SAFETY: globalThis has no symbol-keyed index signature; this module is the only writer of registryKey.
   const registry = globalThis as { [key: symbol]: Promise<PassCgroup | undefined> | undefined }
   registry[registryKey] ??= startPassCgroup({ name, mainMemoryLow: environment.BABYSITTER_MAIN_MEMORY_LOW || undefined }).catch((error: Error) => {
     // Passes then share the main cgroup, as they did before; the service keeps working.

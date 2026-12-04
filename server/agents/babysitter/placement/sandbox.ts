@@ -77,7 +77,7 @@ export function readHostModelProvider(source: string, environment: Readonly<Reco
   return {
     id,
     baseUrl: provider.base_url,
-    apiKey: (envKey && environment[envKey]) || bearer,
+    apiKey: (envKey && Object.hasOwn(environment, envKey) ? environment[envKey] : undefined) || bearer,
     topLevel: allowed(config, topLevelKeys),
     settings: allowed(provider, providerKeys),
   }
@@ -350,8 +350,11 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       tunnel.close()
     })
     return {
+      // SAFETY: The stdio streams are piped, so they are non-null; Node's web streams carry Uint8Array chunks.
       stdout: Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
+      // SAFETY: The stdio streams are piped, so they are non-null; Node's web streams carry Uint8Array chunks.
       stderr: Readable.toWeb(child.stderr) as ReadableStream<Uint8Array>,
+      // SAFETY: The stdio streams are piped, so they are non-null; Node's web streams carry Uint8Array chunks.
       stdin: Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
       async kill(signalName = 'SIGTERM') {
         const remoteSignal = signalName.replace(/^SIG/, '')

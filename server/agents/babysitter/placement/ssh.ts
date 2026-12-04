@@ -111,6 +111,7 @@ export async function must(transport: ScriptTransport, script: string, what: str
  * and the call fails when the producer fails or has not finished `drainMs` after `consume`.
  */
 export async function withProducer<T>(command: string, args: readonly string[], options: { input?: string, drainMs?: number }, consume: (stdout: Readable) => Promise<T>): Promise<T> {
+  // SAFETY: stdio is 'pipe' for stdout and stderr, and stdin is 'pipe' only when input is given, so those stream types hold.
   const child = spawn(command, args, { stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] }) as ChildProcessByStdio<Writable | null, Readable, Readable>
   child.stdin?.on('error', () => {})
   child.stdin?.end(options.input)
