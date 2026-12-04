@@ -47,6 +47,7 @@ export async function startModelRelay(options: { upstream: string, apiKey: strin
   server.listen(0, '127.0.0.1')
   await new Promise<void>((resolve, reject) => server.once('listening', resolve).once('error', reject))
   return {
+    // SAFETY: The server listens on a TCP port, so address() returns an AddressInfo, not a string or null.
     port: (server.address() as AddressInfo).port,
     issue() {
       const token = randomBytes(32).toString('base64url')

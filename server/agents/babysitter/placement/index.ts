@@ -70,7 +70,9 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
   const hosts = options.hosts.map(config => ({
     config,
     active: 0,
+    // SAFETY: The host starts without a health result; the first probe fills it.
     health: undefined as HostHealth | undefined,
+    // SAFETY: The host starts with no probe in flight; the first probe sets it.
     probing: undefined as Promise<HostHealth> | undefined,
     downUntil: 0,
   }))
@@ -274,6 +276,7 @@ export function placementFromEnvironment(options: EnvironmentPlacementOptions, e
   const hosts = parseRemoteHosts(environment.BABYSITTER_REMOTE_HOSTS)
   if (!hosts.length) return undefined
   // The agent module can load more than once in one process; its slot counts must not split.
+  // SAFETY: globalThis has no symbol-keyed index signature; this module is the only writer of registryKey.
   const registry = globalThis as { [key: symbol]: EnvironmentPlacement | undefined }
   return registry[registryKey] ??= createEnvironmentPlacement(hosts, options, environment)
 }

@@ -47,9 +47,11 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
     reviewChecks: [...lists.reviewChecks],
     // JSON, such as {"acme/app":["ci"]}: required checks the host may merge past when they fail the
     // same way on the base branch.
+    // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
     bypassInheritedChecks: lists.bypassInheritedChecks as Record<string, string[]>,
     // JSON, such as {"acme/app":"preview/pr-{number}"}: where an approved fork head goes when a required
     // check runs only on pushes to the repository. The preset validates it.
+    // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
     forkHeadBranches: lists.forkHeadBranches as Record<string, string>,
     // Repositories whose default branch gets a repair PR when one of the workflows fails on it.
     mainRepair: lists.mainRepairRepos.length
