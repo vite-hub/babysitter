@@ -332,7 +332,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     try {
       const values = Object.fromEntries(Object.entries(processEnvironment).map(([key, value]) => [key, remapLoopback(value, tunnel.ports)]))
       // Codex reads its provider URL from config, so render it for this tunnel.
-      if (generatedCodexConfig && options.codexConfig) await files.write(`${home}/.codex/config.toml`, Buffer.from(remapLoopback(options.codexConfig(work), tunnel.ports)), { signal: spawnOptions.signal })
+      if (generatedCodexConfig && options.codexConfig) await fs.writeFile(`${home}/.codex/config.toml`, Buffer.from(remapLoopback(options.codexConfig(work), tunnel.ports)), { signal: spawnOptions.signal })
       // Secrets travel in a private file, never on a command line.
       await shell(`umask 077 && cat > ${q(`${name}.env`)}`, 'provider environment upload', { input: Buffer.from(exportsOf(values)), signal: spawnOptions.signal })
       const script = `cd ${q(spawnOptions.cwd ?? work)} && exec setsid -w sh -c 'echo $$ > "$1"; . "$2"; rm -f "$2"; shift 2; exec "$@"' sh ${q(`${name}.pid`)} ${q(`${name}.env`)} ${[command, ...args.map(arg => remapLoopback(arg, tunnel.ports))].map(q).join(' ')}`
@@ -366,7 +366,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     }
   }
 
-  const files: SandboxSession['files'] = {
+  const fs: SandboxSession['fs'] = {
     async exists(path, fileOptions) {
       return (await runScript(transport, `test -e ${q(path)} || test -L ${q(path)}`, { signal: fileOptions?.signal })).code === 0
     },
@@ -388,19 +388,19 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     async mkdir(path, mkdirOptions) {
       await shell(`mkdir ${mkdirOptions?.recursive ? '-p ' : ''}${q(path)}`, `mkdir ${path}`, { signal: mkdirOptions?.signal })
     },
-    async move(source, destination, moveOptions) {
+    async rename(source, destination, moveOptions) {
       await shell(`mv -f ${q(source)} ${q(destination)}`, `move ${source}`, { signal: moveOptions?.signal })
     },
-    async read(path, readOptions) {
+    async readFile(path, readOptions) {
       const result = await runScript(transport, `if test -f ${q(path)}; then exec cat ${q(path)}; else exit 44; fi`, { signal: readOptions?.signal })
       if (result.code === 44) return null
       if (result.code !== 0) throw new Error(`[placement] reading ${path} failed: ${result.stderr.trim()}`)
       return new Uint8Array(result.stdout)
     },
-    async remove(path, removeOptions) {
+    async rm(path, removeOptions) {
       await shell(`rm -f ${removeOptions?.recursive ? '-r ' : ''}${q(path)}`, `remove ${path}`, { signal: removeOptions?.signal })
     },
-    async write(path, contents, writeOptions) {
+    async writeFile(path, contents, writeOptions) {
       await shell(`mkdir -p ${q(posix.dirname(path))} && cat > ${q(path)}`, `write ${path}`, { input: contents, signal: writeOptions?.signal })
     },
   }
@@ -472,7 +472,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     }
     let result = await runInstall(command)
     if (result.code !== 0 && !frozen) result = await runInstall(command.replace('--frozen-lockfile', '--no-frozen-lockfile'))
-    const record = (status: 'installed' | 'failed', reason?: string) => files.write(`${work}/.git/vitehub-install.json`, Buffer.from(JSON.stringify({ status, reason, at: new Date().toISOString() })), { signal: abortSignal })
+    const record = (status: 'installed' | 'failed', reason?: string) => fs.writeFile(`${work}/.git/vitehub-install.json`, Buffer.from(JSON.stringify({ status, reason, at: new Date().toISOString() })), { signal: abortSignal })
     if (result.code === 0) {
       await record('installed')
       return true
@@ -503,7 +503,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     host: options.host,
     executionAuthority: authority,
     inspectionConcurrency: 4,
-    files,
+    fs,
     exec,
     spawn: spawnProcess,
     async materialize(sandboxInput, abortSignal) {
@@ -551,9 +551,9 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       const installed = await install(checkout, abortSignal)
       if (installed) installedInputs = inputs
       step('install')
-      for (const [path, file] of Object.entries(sandboxInput.plan.files)) await files.write(`${home}/${path}`, await file.resolve(), { signal: abortSignal })
+      for (const [path, file] of Object.entries(sandboxInput.plan.files)) await fs.writeFile(`${home}/${path}`, await file.resolve(), { signal: abortSignal })
       if (options.codexConfig && !Object.hasOwn(sandboxInput.plan.files, '.codex/config.toml')) {
-        await files.write(`${home}/.codex/config.toml`, Buffer.from(options.codexConfig(work)), { signal: abortSignal })
+        await fs.writeFile(`${home}/.codex/config.toml`, Buffer.from(options.codexConfig(work)), { signal: abortSignal })
         generatedCodexConfig = true
       }
       const checks = sandboxInput.requirements.map(requirement => `command -v ${q(requirement.command)} >/dev/null || { echo ${q(requirement.name)}; exit 1; }`).join('; ')

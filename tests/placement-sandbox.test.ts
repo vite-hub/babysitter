@@ -92,7 +92,7 @@ test('a placed Box reproduces the prepared merge, runs commands in its own Home 
     // Commands run with the Box Home, the plan environment and the runtime's PATH, never the host's HOME.
     const environment = await session.exec('sh', ['-c', 'printf "%s|%s|%s" "$HOME" "$PLAN_VALUE" "$HOST_ONLY"'], { env: { HOME: '/host/home', HOST_ONLY: 'x' } })
     assert.equal(environment.stdout, `${join(remote, 'boxes', opened[0]!, 'home')}|from-plan|x`)
-    assert.equal(new TextDecoder().decode((await session.files.read(join(remote, 'boxes', opened[0]!, 'home', 'notes.txt')))!), 'home file')
+    assert.equal(new TextDecoder().decode((await session.fs.readFile(join(remote, 'boxes', opened[0]!, 'home', 'notes.txt')))!), 'home file')
     assert.match(readFileSync(join(remote, 'boxes', opened[0]!, 'home', '.codex', 'config.toml'), 'utf8'), /cliproxy/)
 
     // A spawned provider gets input and its environment from a private file.
