@@ -10,17 +10,17 @@
     "build": "vite build",
     "dev": "vite --host 127.0.0.1 --port 3028",
     "start": "node .output/server/index.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "vitehub types prepare && tsc --noEmit",
     "test": "node --test tests/*.test.ts",
     "check": "pnpm typecheck && pnpm test && pnpm check:doctor",
     "check:doctor": "vite-doctor . --strict --max-warnings 0"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
-    "@vite-hub/agent": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/agent@50ae26b",
-    "@vite-hub/kv": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/kv@50ae26b",
-    "@vite-hub/presets": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/presets@50ae26b",
-    "@vite-hub/sandbox": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/sandbox@50ae26b",
+    "@vite-hub/agent": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/agent@d6a06a1",
+    "@vite-hub/kv": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/kv@d6a06a1",
+    "@vite-hub/presets": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/presets@d6a06a1",
+    "@vite-hub/sandbox": "https://pkg.pr.new/vite-hub/vitehub/@vite-hub/sandbox@d6a06a1",
     "crossws": "^0.4.17",
     "drizzle-orm": "1.0.0-rc.5",
     "evlog": "^2.29.0",
@@ -29,7 +29,7 @@
     "posthog-node": "^5.73.0",
     "smol-toml": "^1.9.1",
     "vite": "^8.2.2",
-    "vite-hub": "https://pkg.pr.new/vite-hub/vitehub/vite-hub@50ae26b"
+    "vite-hub": "https://pkg.pr.new/vite-hub/vitehub/vite-hub@d6a06a1"
   },
   "devDependencies": {
     "@types/node": "^25.6.0",
