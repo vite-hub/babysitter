@@ -14,6 +14,7 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
     mainRepairWorkflows: ['ci'],
     bypassInheritedChecks: {},
     forkHeadBranches: {},
+    counterparts: {},
     ...values,
   }
 }
@@ -81,4 +82,44 @@ test('main repair watches the listed repositories, on ci unless workflows are na
   assert.deepEqual(babysitterConfig(lists({ mainRepairRepos: ['a/b'] }), {}).mainRepair, { repositories: ['a/b'], workflows: ['ci'] })
   assert.deepEqual(babysitterConfig(lists({ mainRepairRepos: ['a/b'], mainRepairWorkflows: ['ci', 'pkg.pr.new'] }), {}).mainRepair, { repositories: ['a/b'], workflows: ['ci', 'pkg.pr.new'] })
   assert.equal(babysitterConfig(lists({ mainRepairWorkflows: ['ci'] }), {}).mainRepair, false)
+})
+
+const both = ['onmax/comark-ui', 'vite-hub/drop']
+
+test('counterparts are off by default', () => {
+  assert.equal(babysitterConfig(lists(), {}).counterparts, false)
+})
+
+test('counterparts pass explicit routes and only the configured maintainers', () => {
+  const config = babysitterConfig(lists({
+    repos: both,
+    maintainers: ['alice'],
+    contributors: ['carol'],
+    counterparts: { 'onmax/comark-ui': ['vite-hub/drop'] },
+  }), {})
+  assert.deepEqual(config.counterparts, { targets: { 'onmax/comark-ui': ['vite-hub/drop'] }, maintainers: ['alice'] })
+})
+
+test('counterparts accept any repository of the three owners that is served and routed', () => {
+  const repos = ['onmax/any-lib', 'vite-hub/other', 'words-with-agents/readerly']
+  const config = babysitterConfig(lists({ repos, counterparts: { 'Onmax/Any-Lib': ['words-with-agents/readerly', 'vite-hub/other'] } }), {})
+  assert.deepEqual(config.counterparts, { targets: { 'onmax/any-lib': ['words-with-agents/readerly', 'vite-hub/other'] }, maintainers: [] })
+})
+
+test('counterparts fail closed on any other route', () => {
+  const bad = (counterparts: unknown, repos = [...both, 'vite-hub/vitehub', 'nuxt/nuxt']) => assert.throws(() => babysitterConfig(lists({ repos, counterparts }), {}), /BABYSITTER_COUNTERPARTS/)
+  bad({ 'onmax/comark-ui': ['nuxt/nuxt'] })
+  bad({ 'acme/app': ['vite-hub/drop'] })
+  bad({ 'onmax/comark-ui': ['onmax/comark-ui'] })
+  bad({ 'onmax/comark-ui': ['vite-hub/vitehub'] }, both)
+  bad({ 'onmax/comark-ui': [] })
+  bad({ 'onmax/comark-ui': 'vite-hub/drop' })
+  bad(['onmax/comark-ui'])
+  bad(null)
+  bad({ 'vite-hub/drop': ['comarkdown/comark'] }, [...both, 'comarkdown/comark'])
+  for (const name of ['nuxt/nuxt', 'nitrojs/nitro', 'h3js/h3', 'comarkdown/comark', 'onmax-evil/app', 'vite-hub.evil/app', 'onmax/../app', 'onmax/app/extra', 'onmax/', '/app', 'onmax', 'onmax/a b']) {
+    bad({ 'onmax/comark-ui': [name] }, [...both, name])
+    bad({ [name]: ['onmax/comark-ui'] }, [...both, name])
+  }
+  bad({ 'onmax/comark-ui': ['vite-hub/drop'] }, [])
 })
