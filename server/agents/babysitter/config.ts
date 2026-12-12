@@ -32,6 +32,8 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
   const contributors = [...lists.contributors]
   // The preset matches a bot in either spelling, `renovate` or `renovate[bot]`.
   const bots = [...lists.botAuthors]
+  const model = env.BABYSITTER_MODEL || 'gpt-6.2-sol'
+  const failedRepairModel = env.BABYSITTER_FAILED_REPAIR_MODEL ?? (model === 'gpt-6.2-sol' ? 'gpt-6.3-astra' : undefined)
   return {
     repositories: [...lists.repos],
     maintainers,
@@ -63,8 +65,8 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
       hourly: count(env, 'BABYSITTER_HOURLY_INPUT_TOKENS'),
       daily: count(env, 'BABYSITTER_DAILY_INPUT_TOKENS'),
     },
-    // Medium since 2026-11-12: xhigh spent the shared Codex quota in a day. CI verifies the repairs.
-    model: env.BABYSITTER_MODEL || 'gpt-6.2-sol',
-    reasoningEffort: env.BABYSITTER_REASONING_EFFORT || 'high',
+    model,
+    failedRepairModel: failedRepairModel?.trim() || undefined,
+    reasoningEffort: env.BABYSITTER_REASONING_EFFORT || 'medium',
   }
 }

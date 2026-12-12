@@ -38,6 +38,7 @@ export default defineAgent({
     lifecycle: { approval: true },
     concurrency: config.concurrency,
     modelConcurrency: config.modelConcurrency,
+    failedRepairModel: config.failedRepairModel,
     capacity,
     placement,
     admission: { inputTokens: config.inputTokens },

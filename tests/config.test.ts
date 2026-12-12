@@ -29,10 +29,19 @@ test('an empty environment names no organization', () => {
   assert.equal(config.mainRepair, false)
   assert.deepEqual(config.authorFilter, { authorAssociation: { allow: ['OWNER', 'MEMBER', 'COLLABORATOR'] } })
   assert.equal(config.model, 'gpt-6.2-sol')
-  assert.equal(config.reasoningEffort, 'high')
+  assert.equal(config.reasoningEffort, 'medium')
+  assert.equal(config.failedRepairModel, 'gpt-6.3-astra')
   assert.equal(config.concurrency, 16)
   assert.equal(config.modelConcurrency, undefined)
   assert.deepEqual(config.inputTokens, { hourly: undefined, daily: undefined })
+})
+
+test('only Sol defaults to Astra after a failed repair, and operators can override or disable it', () => {
+  const config = babysitterConfig(lists(), { BABYSITTER_MODEL: 'gpt-6.2-sol', BABYSITTER_REASONING_EFFORT: 'medium' })
+  assert.equal(config.failedRepairModel, 'gpt-6.3-astra')
+  assert.equal(babysitterConfig(lists(), { BABYSITTER_MODEL: 'other' }).failedRepairModel, undefined)
+  assert.equal(babysitterConfig(lists(), { BABYSITTER_FAILED_REPAIR_MODEL: 'stronger' }).failedRepairModel, 'stronger')
+  assert.equal(babysitterConfig(lists(), { BABYSITTER_FAILED_REPAIR_MODEL: '' }).failedRepairModel, undefined)
 })
 
 test('maintainers switch the filter to a login list with Renovate and Dependabot', () => {

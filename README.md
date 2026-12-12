@@ -22,6 +22,11 @@ Who and what to trust comes from the environment:
   GitHub App's name if it opens PRs.
 - `BABYSITTER_REVIEW_CHECKS` (default none): the check names an automated reviewer posts.
 
+By default, the first repair uses `gpt-6.2-sol` with `medium` reasoning. If CI fails on a repair
+the bot pushed, it uses `gpt-6.3-astra` for that head. Both models use `BABYSITTER_REASONING_EFFORT`.
+Set `BABYSITTER_FAILED_REPAIR_MODEL` to choose another model or leave its value empty to disable the
+switch. If you change `BABYSITTER_MODEL` from Sol, the switch is off unless you set both variables.
+
 [`.env.example`](.env.example) lists the rest.
 
 ## Run your own
