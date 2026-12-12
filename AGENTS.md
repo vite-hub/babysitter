@@ -13,3 +13,7 @@ sudo systemctl restart --no-block babysitter-vitehub.service
 A release is done when `localhost:3028/_vitehub/host/health` reports the new `release`, the journal shows webhooks answered with 202, and a PR changes state on GitHub: a pass pushes, or the vite-hub App merges.
 
 Stop the service before writing `agent-state.db`. A write while it runs makes every service transaction fail with `SQLITE_BUSY_SNAPSHOT` until the next restart.
+
+## Library ownership
+
+Before changing how passes review shared libraries, read the [library-ownership guide](https://github.com/onmax/comark-ui/blob/main/skills/library-ownership/SKILL.md). Install it with `npx skills add onmax/comark-ui --skill library-ownership`. Keep deployment policy here and reusable host behavior in the ViteHub preset.

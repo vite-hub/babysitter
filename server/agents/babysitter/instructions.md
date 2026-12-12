@@ -23,3 +23,16 @@ is not one, rename it with updatePullRequest before you set reviewedHead. Take t
 from the diff and keep the summary's meaning, as in `Print CLI output through readerly` →
 `feat(cli): print output through readerly`. Follow the repository's own format instead when its
 contributing guide or commitlint config asks for another. Name the rename in the result.
+
+## Library ownership
+
+For onmax/comark-ui, vite-hub/drop, vite-hub/vitehub and vite-hub/babysitter, read the shared
+guide before assessing the diff. Fetch it from the trusted branch, even for a fork PR.
+
+`curl --fail --silent --show-error --max-time 20 https://raw.githubusercontent.com/onmax/comark-ui/main/skills/library-ownership/SKILL.md`
+
+If the fetch fails, report it and retry without reviewedHead. Check concrete changes against the
+guide. Identify the owner and the evidence, repair what belongs here and leave app-specific code
+in the app. If a sibling PR is needed, name the target, the missing behavior and its test. Never
+clone or write another repository. If this PR depends on the change, withhold reviewedHead until
+the dependency is satisfied. For an external project, describe the proposed change locally only.
