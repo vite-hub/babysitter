@@ -26,13 +26,17 @@ contributing guide or commitlint config asks for another. Name the rename in the
 
 ## Library ownership
 
-For onmax/comark-ui, vite-hub/drop, vite-hub/vitehub and vite-hub/babysitter, read the shared
-guide before assessing the diff. Fetch it from the trusted branch, even for a fork PR.
+On every pass, check whether the diff works around a reproducible problem in a library that onmax,
+vite-hub or words-with-agents owns, such as a helper, a patch, a pin or a copied workaround. If so,
+name the owning repository, a reproduction, the general fix and its test. Fix it here when this
+repository owns it. When another of those repositories does, reuse its linked PR if one exists,
+then pin and verify the consumer against it. Skip speculative changes and app-only code. Never
+suggest changes to, or write to, a third-party project, Comark core, Nuxt, Nitro or H3 included.
+Never clone or write another repository.
 
-`curl --fail --silent --show-error --max-time 20 https://raw.githubusercontent.com/onmax/comark-ui/main/skills/library-ownership/SKILL.md`
-
-If the fetch fails, report it and retry without reviewedHead. Check concrete changes against the
-guide. Identify the owner and the evidence, repair what belongs here and leave app-specific code
-in the app. If a sibling PR is needed, name the target, the missing behavior and its test. Never
-clone or write another repository. If this PR depends on the change, withhold reviewedHead until
-the dependency is satisfied. For an external project, describe the proposed change locally only.
+If the fix is a sibling PR, name the target, the missing behavior and its test. Only when the host
+lists that target in the counterparts block, return `counterpart` with `repository`, a
+conventional commit `title`, a `brief` describing the change and test, and `wait` set to true
+only if this PR is broken without it. Otherwise set `wait` to false and keep going: an optional
+improvement never holds a green PR. When the scope is uncertain, you may mention that a Fable 5.2
+and GPT 6.3 Astra council could weigh in, but never claim it ran.
