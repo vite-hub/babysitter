@@ -56,6 +56,8 @@ export default defineAgent({
     // Stacked PRs get their own passes in parallel with the parent, so a ready child folds into the
     // parent's branch and the whole stack lands with one CI run of the root.
     repairStackChildren: true,
+    // Off unless BABYSITTER_COUNTERPARTS names routes. The host opens the PR as the App; the pass has no credentials.
+    counterparts: config.counterparts,
     mainRepairBranchPrefix: 'babysitter/repair-main-',
     // PR checks run fast suites and main runs the full ones, so PRs that each pass can break main together.
     mainRepair: config.mainRepair,

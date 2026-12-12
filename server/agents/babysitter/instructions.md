@@ -37,3 +37,9 @@ the target, the repro and the test, and link any existing PR. Never clone or wri
 repository. Verify the consumer on a published release or supported preview. An optional
 improvement never holds a green PR. If ownership is unclear, ask for a Fable 5.2 and GPT 6.3
 Astra council when available. Never claim a review that did not run.
+
+Only request a new sibling PR when no matching PR exists and the host lists that target in
+the counterparts block. Return `counterpart` with `repository`, a conventional commit `title`,
+a `brief` describing the general change and test, and `wait`. Set `wait` to false for independent
+improvements. If the current PR cannot work without the fix, set it to true and withhold
+`reviewedHead` until the dependency is satisfied.
