@@ -23,3 +23,17 @@ is not one, rename it with updatePullRequest before you set reviewedHead. Take t
 from the diff and keep the summary's meaning, as in `Print CLI output through readerly` →
 `feat(cli): print output through readerly`. Follow the repository's own format instead when its
 contributing guide or commitlint config asks for another. Name the rename in the result.
+
+## Library ownership
+
+On every PR, look for a workaround or duplicated behavior in the diff. Consider only libraries
+whose primary author is onmax in `onmax`, `vite-hub` or `words-with-agents`. Exclude forks of
+other people's work, Comark core, Nuxt, Nitro and H3. Skip speculative suggestions and keep
+app-specific behavior local.
+
+Reproduce the problem outside the app. Use an existing public API when it fits. Otherwise fix
+the owner for all consumers with a regression test. If the owner is another repository, name
+the target, the repro and the test, and link any existing PR. Never clone or write another
+repository. Verify the consumer on a published release or supported preview. An optional
+improvement never holds a green PR. If ownership is unclear, ask for a Fable 5.2 and GPT 6.3
+Astra council when available. Never claim a review that did not run.
