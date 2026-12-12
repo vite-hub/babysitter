@@ -121,3 +121,14 @@ two ViteHub packages come from different commits.
 
 Fix ViteHub bugs in ViteHub and upgrade to the commit that has the fix. Don't patch the installed
 packages here.
+
+## Add a repository to a systemd deployment
+
+Adding a repository allows the App to push and merge. Check the App installation, the CI workflow
+and all open PRs first. A trusted author's draft can become ready automatically.
+
+Run `node scripts/add-repositories.ts org/project < repositories.conf` to print the proposed
+`BABYSITTER_REPOS` line. The command leaves the file and service untouched. Under the deployment
+lock, read the current file again and replace only that assignment. Keep the other settings.
+Drain before restarting and verify a pass on the new repository. Cross-repository writes still
+require separate authorization.
