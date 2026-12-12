@@ -16,4 +16,4 @@ Stop the service before writing `agent-state.db`. A write while it runs makes ev
 
 ## Library ownership
 
-Every pass checks for workarounds of reproducible problems in libraries that onmax, vite-hub or words-with-agents owns; the rule lives in `server/agents/babysitter/instructions.md` and needs no network fetch. Keep deployment policy here and reusable host behavior in the ViteHub preset. The [library-ownership guide](https://github.com/onmax/comark-ui/blob/main/skills/library-ownership/SKILL.md) is background for changing that rule, not a pass dependency.
+Apply the [library-ownership guide](https://github.com/onmax/comark-ui/blob/main/skills/library-ownership/SKILL.md) when changing how passes review shared libraries. Keep the rule in `server/agents/babysitter/instructions.md` self-contained so a network outage cannot block review. Deployment policy belongs here and reusable host behavior belongs in the ViteHub preset.

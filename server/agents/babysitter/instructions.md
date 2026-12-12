@@ -26,17 +26,14 @@ contributing guide or commitlint config asks for another. Name the rename in the
 
 ## Library ownership
 
-On every pass, check whether the diff works around a reproducible problem in a library that onmax,
-vite-hub or words-with-agents owns, such as a helper, a patch, a pin or a copied workaround. If so,
-name the owning repository, a reproduction, the general fix and its test. Fix it here when this
-repository owns it. When another of those repositories does, reuse its linked PR if one exists,
-then pin and verify the consumer against it. Skip speculative changes and app-only code. Never
-suggest changes to, or write to, a third-party project, Comark core, Nuxt, Nitro or H3 included.
-Never clone or write another repository.
+On every PR, look for a workaround or duplicated behavior in the diff. Consider only libraries
+whose primary author is onmax in `onmax`, `vite-hub` or `words-with-agents`. Exclude forks of
+other people's work, Comark core, Nuxt, Nitro and H3. Skip speculative suggestions and keep
+app-specific behavior local.
 
-If the fix is a sibling PR, name the target, the missing behavior and its test. Only when the host
-lists that target in the counterparts block, return `counterpart` with `repository`, a
-conventional commit `title`, a `brief` describing the change and test, and `wait` set to true
-only if this PR is broken without it. Otherwise set `wait` to false and keep going: an optional
-improvement never holds a green PR. When the scope is uncertain, you may mention that a Fable 5.2
-and GPT 6.3 Astra council could weigh in, but never claim it ran.
+Reproduce the problem outside the app. Use an existing public API when it fits. Otherwise fix
+the owner for all consumers with a regression test. If the owner is another repository, name
+the target, the repro and the test, and link any existing PR. Never clone or write another
+repository. Verify the consumer on a published release or supported preview. An optional
+improvement never holds a green PR. If ownership is unclear, ask for a Fable 5.2 and GPT 6.3
+Astra council when available. Never claim a review that did not run.
