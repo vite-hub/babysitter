@@ -112,6 +112,22 @@ together. Set `BABYSITTER_MAIN_REPAIR_REPOS` and, when a workflow in `BABYSITTER
 [`mainRepair`](https://vitehub.dev/docs/agents/babysitter#repair-a-red-default-branch); the App needs
 the Workflow run event and Actions write access.
 
+## Counterpart PRs
+
+Off by default. Set `BABYSITTER_COUNTERPARTS` to a JSON map from source to target repositories and a
+pass may ask the host for one draft PR in the other library's repository. Only routes among
+`onmax/comark-ui`, `vite-hub/drop`, `vite-hub/vitehub` and `vite-hub/babysitter` are accepted, both
+ends must be in `BABYSITTER_REPOS`, and anything else stops the host at startup. Only
+`BABYSITTER_MAINTAINERS` may request one without a write-access approval of the source head. The
+host allows one open counterpart per destination and one new one per rolling 24 hours. Forks
+still receive review but cannot trigger writes to another repository.
+
+Install the App in both repositories and include its login in `BABYSITTER_BOT_AUTHORS` so the
+destination gets a pass. Review the draft, mark it ready and have a reviewer with write access
+approve its latest commit. A push requires a new approval. If a required counterpart closes
+without merging or its route is disabled, resolve the dependency and merge the source by hand.
+A failed write can consume the daily slot because the host reserves it before writing to GitHub.
+
 ## ViteHub version
 
 `package.json` pins a `pkg.pr.new` build of ViteHub main for `vite-hub` and every `@vite-hub/*`

@@ -17,6 +17,31 @@ export interface BabysitterLists {
   mainRepairWorkflows: readonly string[]
   bypassInheritedChecks: unknown
   forkHeadBranches: unknown
+  counterparts: unknown
+}
+
+const counterpartRepositories = ['onmax/comark-ui', 'vite-hub/drop', 'vite-hub/vitehub', 'vite-hub/babysitter']
+
+function counterpartTargets(value: unknown, served: readonly string[]) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('BABYSITTER_COUNTERPARTS must be a JSON object of source to target repositories')
+  const entries = Object.entries(value)
+  if (!entries.length) return undefined
+  const lower = (name: string) => name.trim().toLowerCase()
+  const servedNames = served.map(lower)
+  const targets: Record<string, string[]> = {}
+  for (const [source, list] of entries) {
+    const from = lower(source)
+    if (!Array.isArray(list) || !list.length || !list.every(item => typeof item === 'string')) throw new Error(`BABYSITTER_COUNTERPARTS: ${source} needs a list of target repositories`)
+    const to = list.map(lower)
+    for (const name of [from, ...to]) {
+      if (!counterpartRepositories.includes(name)) throw new Error(`BABYSITTER_COUNTERPARTS: ${name} is not a library-ownership repository`)
+      if (!servedNames.includes(name)) throw new Error(`BABYSITTER_COUNTERPARTS: ${name} is not in BABYSITTER_REPOS`)
+    }
+    if (to.includes(from)) throw new Error(`BABYSITTER_COUNTERPARTS: ${source} cannot target itself`)
+    if (Object.hasOwn(targets, from)) throw new Error(`BABYSITTER_COUNTERPARTS: ${source} appears twice`)
+    targets[from] = [...new Set(to)]
+  }
+  return targets
 }
 
 function count(env: Env, name: string) {
@@ -28,6 +53,7 @@ function count(env: Env, name: string) {
 }
 
 export function babysitterConfig(lists: BabysitterLists, env: Env = process.env) {
+  const targets = counterpartTargets(lists.counterparts, lists.repos)
   const maintainers = [...lists.maintainers]
   const contributors = [...lists.contributors]
   // The preset matches a bot in either spelling, `renovate` or `renovate[bot]`.
@@ -55,6 +81,7 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
     // check runs only on pushes to the repository. The preset validates it.
     // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
     forkHeadBranches: lists.forkHeadBranches as Record<string, string>,
+    counterparts: targets ? { targets, maintainers } : false as const,
     // Repositories whose default branch gets a repair PR when one of the workflows fails on it.
     mainRepair: lists.mainRepairRepos.length
       ? { repositories: [...lists.mainRepairRepos], workflows: [...lists.mainRepairWorkflows] }

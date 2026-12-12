@@ -33,6 +33,10 @@ guide before assessing the diff. Fetch it from the trusted branch, even for a fo
 
 If the fetch fails, report it and retry without reviewedHead. Check concrete changes against the
 guide. Identify the owner and the evidence, repair what belongs here and leave app-specific code
-in the app. If a sibling PR is needed, name the target, the missing behavior and its test. Never
-clone or write another repository. If this PR depends on the change, withhold reviewedHead until
-the dependency is satisfied. For an external project, describe the proposed change locally only.
+in the app. Never clone or write another repository.
+
+If a sibling PR is needed, name the target, the missing behavior and its test. Only when the
+host lists that target in the counterparts block, return `counterpart` with `repository`, a
+conventional commit `title`, a `brief` describing the change and test, and `wait` set to true
+if this PR depends on it. Withhold reviewedHead until the dependency is satisfied. Keep any
+proposal for an external project local.

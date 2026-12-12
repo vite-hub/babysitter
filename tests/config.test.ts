@@ -14,6 +14,7 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
     mainRepairWorkflows: ['ci'],
     bypassInheritedChecks: {},
     forkHeadBranches: {},
+    counterparts: {},
     ...values,
   }
 }
@@ -81,4 +82,33 @@ test('main repair watches the listed repositories, on ci unless workflows are na
   assert.deepEqual(babysitterConfig(lists({ mainRepairRepos: ['a/b'] }), {}).mainRepair, { repositories: ['a/b'], workflows: ['ci'] })
   assert.deepEqual(babysitterConfig(lists({ mainRepairRepos: ['a/b'], mainRepairWorkflows: ['ci', 'pkg.pr.new'] }), {}).mainRepair, { repositories: ['a/b'], workflows: ['ci', 'pkg.pr.new'] })
   assert.equal(babysitterConfig(lists({ mainRepairWorkflows: ['ci'] }), {}).mainRepair, false)
+})
+
+const both = ['onmax/comark-ui', 'vite-hub/drop']
+
+test('counterparts are off by default', () => {
+  assert.equal(babysitterConfig(lists(), {}).counterparts, false)
+})
+
+test('counterparts pass explicit routes and only the configured maintainers', () => {
+  const config = babysitterConfig(lists({
+    repos: both,
+    maintainers: ['alice'],
+    contributors: ['carol'],
+    counterparts: { 'onmax/comark-ui': ['vite-hub/drop'] },
+  }), {})
+  assert.deepEqual(config.counterparts, { targets: { 'onmax/comark-ui': ['vite-hub/drop'] }, maintainers: ['alice'] })
+})
+
+test('counterparts fail closed on any other route', () => {
+  const bad = (counterparts: unknown, repos = [...both, 'vite-hub/vitehub', 'nuxt/nuxt']) => assert.throws(() => babysitterConfig(lists({ repos, counterparts }), {}), /BABYSITTER_COUNTERPARTS/)
+  bad({ 'onmax/comark-ui': ['nuxt/nuxt'] })
+  bad({ 'acme/app': ['vite-hub/drop'] })
+  bad({ 'onmax/comark-ui': ['onmax/comark-ui'] })
+  bad({ 'onmax/comark-ui': ['vite-hub/vitehub'] }, both)
+  bad({ 'onmax/comark-ui': [] })
+  bad({ 'onmax/comark-ui': 'vite-hub/drop' })
+  bad(['onmax/comark-ui'])
+  bad(null)
+  bad({ 'vite-hub/drop': ['comarkdown/comark'] }, [...both, 'comarkdown/comark'])
 })

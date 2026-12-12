@@ -27,6 +27,9 @@ export default defineConfig({
             // JSON, such as {"acme/app":"preview/pr-{number}"}: the branch that gets an approved fork head
             // when a required check, like pkg.pr.new, runs only on pushes to the repository.
             forkHeadBranches: env.json({ default: {} }),
+            // JSON, such as {"onmax/comark-ui":["vite-hub/drop"]}: where a pass may ask the host for a counterpart PR.
+            // Off by default. Only the library-ownership routes in config.ts are accepted.
+            counterparts: env.json({ default: {} }),
           },
         },
       },
