@@ -18,6 +18,8 @@ Who and what to trust comes from the environment:
   takes PRs from the repositories' owners, members and collaborators, and ignores the two lists below.
 - `BABYSITTER_CONTRIBUTORS`: outside contributors. Their PRs get the same repairs, but merge only
   after someone with write access approves the current head.
+- `BABYSITTER_TRUSTED_CONTRIBUTORS`: outside contributors whose PRs merge as soon as they are ready,
+  with no approval and without write access to the repository. Their drafts stay drafts.
 - `BABYSITTER_BOT_AUTHORS` (default `renovate,dependabot`): bots whose PRs get worked. Add your
   GitHub App's name if it opens PRs.
 - `BABYSITTER_REVIEW_CHECKS` (default none): the check names an automated reviewer posts.

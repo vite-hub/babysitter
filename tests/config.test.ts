@@ -8,6 +8,7 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
     repos: [],
     maintainers: [],
     contributors: [],
+    trustedContributors: [],
     botAuthors: ['renovate', 'dependabot'],
     reviewChecks: [],
     mainRepairRepos: [],
@@ -57,8 +58,15 @@ test('bot authors replace the defaults', () => {
 })
 
 test('the merge gate trusts bots in their [bot] spelling', () => {
-  assert.deepEqual(babysitterConfig(lists(), {}).botAuthors, ['renovate[bot]', 'dependabot[bot]'])
-  assert.deepEqual(babysitterConfig(lists({ botAuthors: ['my-app', 'other[bot]'] }), {}).botAuthors, ['my-app[bot]', 'other[bot]'])
+  assert.deepEqual(babysitterConfig(lists(), {}).mergeWithoutApproval, ['renovate[bot]', 'dependabot[bot]'])
+  assert.deepEqual(babysitterConfig(lists({ botAuthors: ['my-app', 'other[bot]'] }), {}).mergeWithoutApproval, ['my-app[bot]', 'other[bot]'])
+})
+
+test('trusted contributors get passes and merge with no approval, and their drafts stay drafts', () => {
+  const config = babysitterConfig(lists({ maintainers: ['alice'], contributors: ['carol'], trustedContributors: ['dave'] }), {})
+  assert.deepEqual(config.authorFilter, { author: { allow: ['alice', 'carol', 'dave', 'renovate', 'dependabot'] } })
+  assert.deepEqual(config.mergeWithoutApproval, ['renovate[bot]', 'dependabot[bot]', 'dave'])
+  assert.deepEqual(config.trustedAuthors, ['alice', 'renovate', 'dependabot'])
 })
 
 test('inherited checks to merge past are a JSON map of repository to check names', () => {

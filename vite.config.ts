@@ -16,6 +16,7 @@ export default defineConfig({
             repos: env.list({ default: [] }),
             maintainers: env.list({ default: [] }),
             contributors: env.list({ default: [] }),
+            trustedContributors: env.list({ default: [] }),
             // The preset matches a bot in either spelling, `renovate` or `renovate[bot]`.
             botAuthors: env.list({ default: ['renovate', 'dependabot'] }),
             reviewChecks: env.list({ default: [] }),

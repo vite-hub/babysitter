@@ -71,7 +71,7 @@ export default defineAgent({
       // The preset turns this on by default; it is set here so the choice is visible.
       foldStacks: true,
       // Other authors without write access, such as BABYSITTER_CONTRIBUTORS, wait for a write-access reviewer to approve their head.
-      trustedAuthors: config.botAuthors,
+      trustedAuthors: config.mergeWithoutApproval,
       markDraftsReady: config.trustedAuthors,
       bypassInheritedChecks: config.bypassInheritedChecks,
       forkHeadBranches: config.forkHeadBranches,
