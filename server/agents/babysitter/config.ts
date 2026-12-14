@@ -11,6 +11,7 @@ export interface BabysitterLists {
   repos: readonly string[]
   maintainers: readonly string[]
   contributors: readonly string[]
+  trustedContributors: readonly string[]
   botAuthors: readonly string[]
   reviewChecks: readonly string[]
   mainRepairRepos: readonly string[]
@@ -58,6 +59,7 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
   const targets = counterpartTargets(lists.counterparts, lists.repos)
   const maintainers = [...lists.maintainers]
   const contributors = [...lists.contributors]
+  const trustedContributors = [...lists.trustedContributors]
   // The preset matches a bot in either spelling, `renovate` or `renovate[bot]`.
   const bots = [...lists.botAuthors]
   const model = env.BABYSITTER_MODEL || 'gpt-6.2-sol'
@@ -66,13 +68,14 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
     repositories: [...lists.repos],
     maintainers,
     contributors,
-    // The merge gate trusts these bot accounts. It matches a bot only in its `[bot]` spelling.
-    botAuthors: bots.map(name => name.endsWith('[bot]') ? name : `${name}[bot]`),
+    // Authors without write access whose PRs merge with no approval: the bot accounts, which the gate
+    // matches only in their `[bot]` spelling, and the outside contributors an operator trusts.
+    mergeWithoutApproval: [...bots.map(name => name.endsWith('[bot]') ? name : `${name}[bot]`), ...trustedContributors],
     // Authors whose drafts the merge gate marks ready: everyone listed except outside contributors.
     trustedAuthors: maintainers.length ? [...maintainers, ...bots] : [],
     // Without a maintainer list, GitHub's roles on the repository decide whose PRs get worked.
     authorFilter: maintainers.length
-      ? { author: { allow: [...maintainers, ...contributors, ...bots] } }
+      ? { author: { allow: [...maintainers, ...contributors, ...trustedContributors, ...bots] } }
       : { authorAssociation: { allow: ['OWNER', 'MEMBER', 'COLLABORATOR'] } },
     reviewChecks: [...lists.reviewChecks],
     // JSON, such as {"acme/app":["ci"]}: required checks the host may merge past when they fail the
