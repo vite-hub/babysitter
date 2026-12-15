@@ -75,6 +75,22 @@ On any host, Agent State goes to `.vitehub/agent-state.db` under the working dir
 `VITEHUB_AGENT_INVOCATIONS_DATABASE_URL` too, such as `file:/srv/babysitter/.vitehub/invocations.sqlite`:
 without it, the Console journal lands in the build checkout. Run one process per data directory.
 
+## Read the weekly paper cuts
+
+The worker can report a blocked sandbox check (`sandbox-blocked`), missing CI evidence
+(`ci-logs-incomplete`) or a dependency on someone else (`external-wait`). Each report updates
+the host's private `.vitehub/papercuts/YYYY-MM-DD.json` for the Monday that starts the week
+in UTC. A week without reports has no file. For example, to see the counts for a week, run
+
+```sh
+jq .counts .vitehub/papercuts/2026-12-14.json
+```
+
+Each category counts once per invocation per week, even after a restart. The `reports` list
+keeps only the category, the host release and an opaque invocation reference for the Console
+journal. Only the host account can read the directory and files (0700 and 0600). Reports stay
+on the host and never go to PostHog. If a write fails, the pass continues.
+
 ## Run passes on another machine
 
 Set `BABYSITTER_REMOTE_HOSTS` to `user@host:slots` entries, such as `svc-fleet@servarica:2`, and a

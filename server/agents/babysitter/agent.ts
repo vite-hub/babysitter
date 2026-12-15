@@ -4,9 +4,11 @@ import { usePublicEnv, useServerEnv } from 'vite-hub/env'
 import { babysitter } from 'vite-hub/presets/babysitter'
 import { passCgroupFromEnvironment } from './cgroup.ts'
 import { babysitterConfig } from './config.ts'
+import { privatePapercuts } from './papercuts.ts'
 import { placementFromEnvironment } from './placement/index.ts'
 
 const config = babysitterConfig(useServerEnv().babysitter)
+const { releaseRevision } = usePublicEnv()
 // A vite-hub pass with its install and focused tests peaks around 2.5 GB.
 // Slimbook runs about 20 other agents, so host memory pressure idles at 2–3% and CPU near 10%. The
 // defaults (pause 5%/25%, resume 1%/10%) paused admission at that baseline and never resumed it.
@@ -25,7 +27,7 @@ passCgroupFromEnvironment()
 export default defineAgent({
   extends: babysitter,
   name: 'babysitter',
-  version: usePublicEnv().releaseRevision,
+  version: releaseRevision,
   options: {
     filter: {
       repository: { allow: config.repositories },
@@ -77,7 +79,7 @@ export default defineAgent({
       forkHeadBranches: config.forkHeadBranches,
     },
   },
-  capabilities: [diagnostics({ resources: nodeRuntimeResources() })],
+  capabilities: [diagnostics({ resources: nodeRuntimeResources() }), privatePapercuts(releaseRevision)],
   driver: {
     model: config.model,
     reasoningEffort: config.reasoningEffort,
