@@ -157,6 +157,23 @@ approve its latest commit. A push requires a new approval. If a required counter
 without merging or its route is disabled, resolve the dependency and merge the source by hand.
 A failed write can consume the daily slot because the host reserves it before writing to GitHub.
 
+### Evaluate counterpart decisions offline
+
+Print a practice prompt with the pinned preset and this checkout’s house rules. Give only its
+output to a fresh model session without tools. Save the raw JSON reply as `.data/practice.json`.
+
+```sh
+mkdir -p .data
+node scripts/eval-counterparts.ts practice > .data/practice.md
+node scripts/eval-counterparts.ts practice --score < .data/practice.json
+```
+
+The scorer checks requests, waits and the exact reviewed head. It exits nonzero and names
+each miss. It cannot verify the model’s explanation or exercise GitHub. Repeat the baseline,
+change one instruction and compare the same cases with the same model. Keep a reproducible
+gain only if fresh runs of both versions on `holdout` (replace `practice` above) show no
+regressions. Retire exposed holdout cases before tuning again.
+
 ## ViteHub version
 
 `package.json` pins a `pkg.pr.new` build of ViteHub main for `vite-hub` and every `@vite-hub/*`
