@@ -187,3 +187,30 @@ test('releasing a remote lease also releases what its runtime holds', async () =
   lease.release()
   assert.equal(revoked, 1)
 })
+
+test('slow webhooks under I/O pressure leave existing passes alone and fill only healthy remote slots', async () => {
+  let sampled = 0
+  const { placement } = policy({ localSlots: () => { sampled++; return 4 }, runtime: () => ({ runtime, sharesHostProvider: true }) })
+  const local = await placement.place({ repository: 'o/r', number: 1 })
+  assert.equal(local.sharesHostProvider, undefined)
+  assert.equal(await placement.admitted?.(undefined, true), 3)
+  const remote = await placement.place({ repository: 'o/r', number: 2, localPaused: true })
+  assert.ok(remote.sandbox)
+  assert.equal(remote.sharesHostProvider, true)
+  const next = await placement.place({ repository: 'o/r', number: 3, localPaused: true })
+  await assert.rejects(placement.place({ repository: 'o/r', number: 4, localPaused: true }), { name: 'BabysitterPlacementCapacityError' })
+  assert.equal(placement.status().local, 1)
+  assert.equal(sampled, 1)
+  assert.equal(await placement.admitted?.(), 6)
+  const resumed = await placement.place({ repository: 'o/r', number: 4 })
+  assert.equal(resumed.sandbox, undefined)
+  for (const lease of [local, remote, next, resumed]) lease.release()
+})
+
+test('paused local work cannot fall back to a full or unavailable remote', async () => {
+  const { placement } = policy({ local: 4, health: () => ({ ok: false, checkedAt: 0 }) })
+  assert.equal(await placement.admitted?.(undefined, true), 0)
+  await assert.rejects(placement.place({ repository: 'o/r', number: 5, localPaused: true }), { name: 'BabysitterPlacementCapacityError' })
+  assert.equal(placement.status().local, 0)
+  assert.equal(placement.remoteActive?.(), 0)
+})

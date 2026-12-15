@@ -112,6 +112,15 @@ that no running pass owns. `BABYSITTER_REMOTE_MIN_FREE_BYTES`, `BABYSITTER_REMOT
 `BABYSITTER_LOCAL_SLOTS` caps the passes this host runs, such as `1`, so the rest go remote
 while this host's disk is busy.
 
+The worker samples Linux I/O pressure after a webhook takes at least five seconds. If tasks waited
+for I/O at least 25% of the last ten seconds (`some avg10`), it pauses new local passes for up to
+30 seconds. Healthy remote slots, direct merges and running passes stay available. Without remote
+capacity the next local pass waits. The worker samples at most once every five seconds, and a
+low or unavailable sample clears the pause. Inspect `agents.babysitter.webhooks` at
+`/_vitehub/host/health` for the latest sample, pause state and p99 timings across up to 1,000
+accepted deliveries. Timings start at the JavaScript route for local requests and at intake for
+forwarded deliveries. They exclude the network and any wait before the route runs.
+
 ## Keep passes out of the worker's cgroup
 
 Passes are children of the worker process, so by default they share its cgroup: their page cache

@@ -50,6 +50,7 @@ export interface PlacementPolicyOptions {
 
 export interface RemoteLease {
   runtime: SandboxRuntime
+  sharesHostProvider?: boolean
   release?(): void
 }
 
@@ -121,7 +122,7 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
       const localUntil = localOnly.get(key) ?? 0
       if (localUntil <= now()) localOnly.delete(key)
       // Read the count after the sample: concurrent placements must not all fit in the same slot.
-      const slots = await localSlots()
+      const slots = pass.localPaused ? localActive : await localSlots()
       if (localActive < slots) {
         localActive++
         log('placement.placed', { ...pass, host: 'local', localActive })
@@ -170,15 +171,15 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
             }
           },
         }
-        const lease: BabysitterPlacementLease = { sandbox: { runtime }, release: once(() => { host.active--; remote.release?.() }) }
+        const lease: BabysitterPlacementLease = { sandbox: { runtime }, sharesHostProvider: remote.sharesHostProvider, release: once(() => { host.active--; remote.release?.() }) }
         return lease
       }
       throw new BabysitterPlacementCapacityError(['this host is full', ...reasons].join('; '))
     },
     remoteActive,
-    async admitted() {
+    async admitted(_signal, localPaused) {
       const stale = hosts.filter(host => host.active < host.config.slots && host.downUntil <= now() && (!host.health || now() - host.health.checkedAt >= healthTtlMs))
-      const [local] = await Promise.all([localSlots(), ...stale.map(probe)])
+      const [local] = await Promise.all([localPaused ? localActive : localSlots(), ...stale.map(probe)])
       return local + hosts.reduce((total, host) => total + hostSlots(host), 0)
     },
     status() {
@@ -349,7 +350,7 @@ function createEnvironmentPlacement(hosts: RemoteHost[], options: EnvironmentPla
         onOpenFailure: hooks.onOpenFailure,
         onClose: id => live.delete(id),
       })
-      return { runtime, release: lease.revoke }
+      return { runtime, sharesHostProvider: true, release: lease.revoke }
     },
   })
   return policy

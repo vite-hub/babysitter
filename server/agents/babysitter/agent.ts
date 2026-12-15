@@ -43,6 +43,7 @@ export default defineAgent({
     failedRepairModel: config.failedRepairModel,
     capacity,
     placement,
+    webhookPressure: true,
     admission: { inputTokens: config.inputTokens },
     warmWorkspaces: { resumeThreads: true },
     // Read CI evidence, but never ask GitHub Actions to rerun a failed run.
