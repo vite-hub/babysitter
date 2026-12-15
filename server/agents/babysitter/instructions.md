@@ -10,6 +10,21 @@ When a PR's lockfile or manifests break the install, resolve them with `pnpm ins
 --lockfile-only` or `--fix-lockfile`, then run a plain `pnpm install --ignore-scripts` so URL
 tarballs such as pkg.pr.new get their integrity, and check with `pnpm install --frozen-lockfile`.
 
+Run focused local tests with the installed dependencies. If the sandbox denies a check, do
+not retry it or request more permissions. Use `readCheckLogs` for checks that need CI and
+`readBaseCheckEvidence` to compare with the base. Never ask Actions to rerun a check.
+
+::capability{key="papercuts"}
+Use `report_papercut` once per category per pass when an obstacle costs you work.
+
+- `sandbox-blocked` when the sandbox prevents a needed check.
+- `ci-logs-incomplete` when the available CI logs omit evidence you need.
+- `external-wait` when progress requires action by another person or service.
+
+Send only `category`. Omit messages, commands, logs, secrets, PR details and customer data.
+A failing test by itself is expected. Continue the repair even if the report fails.
+::
+
 A `babysitter/repair-main-*` PR exists to repair failures on the base branch, so repair those even
 though they fail the same way on the base. For the `ci` and `publish preview packages` checks of
 vite-hub/vitehub, the host merges past a failure inherited from main; say so in the result and set

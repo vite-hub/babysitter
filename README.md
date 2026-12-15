@@ -75,6 +75,22 @@ On any host, Agent State goes to `.vitehub/agent-state.db` under the working dir
 `VITEHUB_AGENT_INVOCATIONS_DATABASE_URL` too, such as `file:/srv/babysitter/.vitehub/invocations.sqlite`:
 without it, the Console journal lands in the build checkout. Run one process per data directory.
 
+## Read the weekly paper cuts
+
+The worker can report a blocked sandbox check (`sandbox-blocked`), missing CI evidence
+(`ci-logs-incomplete`) or a dependency on someone else (`external-wait`). Each report updates
+the host's private `.vitehub/papercuts/YYYY-MM-DD.json` for the Monday that starts the week
+in UTC. A week without reports has no file. For example, to see the counts for a week, run
+
+```sh
+jq .counts .vitehub/papercuts/2026-12-14.json
+```
+
+Each category counts once per invocation per week, even after a restart. The `reports` list
+keeps only the category, the host release and an opaque invocation reference for the Console
+journal. Only the host account can read the directory and files (0700 and 0600). Reports stay
+on the host and never go to PostHog. If a write fails, the pass continues.
+
 ## Run passes on another machine
 
 Set `BABYSITTER_REMOTE_HOSTS` to `user@host:slots` entries, such as `svc-fleet@servarica:2`, and a
@@ -95,6 +111,15 @@ that no running pass owns. `BABYSITTER_REMOTE_MIN_FREE_BYTES`, `BABYSITTER_REMOT
 `BABYSITTER_REMOTE_RESERVE_BYTES` and `BABYSITTER_REMOTE_PASS_BYTES` change those limits.
 `BABYSITTER_LOCAL_SLOTS` caps the passes this host runs, such as `1`, so the rest go remote
 while this host's disk is busy.
+
+The worker samples Linux I/O pressure after a webhook takes at least five seconds. If tasks waited
+for I/O at least 25% of the last ten seconds (`some avg10`), it pauses new local passes for up to
+30 seconds. Healthy remote slots, direct merges and running passes stay available. Without remote
+capacity the next local pass waits. The worker samples at most once every five seconds, and a
+low or unavailable sample clears the pause. Inspect `agents.babysitter.webhooks` at
+`/_vitehub/host/health` for the latest sample, pause state and p99 timings across up to 1,000
+accepted deliveries. Timings start at the JavaScript route for local requests and at intake for
+forwarded deliveries. They exclude the network and any wait before the route runs.
 
 ## Keep passes out of the worker's cgroup
 
