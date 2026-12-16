@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -241,4 +242,171 @@ test('the remote Codex config keeps only the selected provider, without any cred
   // A provider keyed by a variable reads the key from the environment.
   assert.equal(readHostModelProvider('model_provider = "p"\n[model_providers.p]\nbase_url = "http://x"\nenv_key = "P_KEY"\n', { P_KEY: 'from-env' })?.apiKey, 'from-env')
   assert.equal(readHostModelProvider('model = "m"\n', {}), undefined)
+})
+
+
+function snapshotTree(dir: string, prefix = ''): Record<string, string> {
+  const entries: Record<string, string> = {}
+  for (const item of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (item.name === '.git') continue
+    const rel = prefix ? `${prefix}/${item.name}` : item.name
+    const full = join(dir, item.name)
+    const st = lstatSync(full)
+    if (st.isSymbolicLink()) entries[rel] = `symlink:${readlinkSync(full)}`
+    else if (st.isDirectory()) Object.assign(entries, snapshotTree(full, rel))
+    else entries[rel] = `file:${st.mode & 0o111 ? 'x' : '-'}:${readFileSync(full, 'utf8')}`
+  }
+  return entries
+}
+
+test('importWorkspace transfers and rewrites only changed files on a 2,000-file tree', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'placement-delta-2k-'))
+  try {
+    const checkout = join(root, 'checkout')
+    mkdirSync(checkout)
+    git(checkout, 'init', '-q', '-b', 'main')
+    git(checkout, 'remote', 'add', 'origin', 'https://example.invalid/delta-2k.git')
+    for (let i = 0; i < 2000; i++) {
+      const dir = join(checkout, `d${Math.floor(i / 100)}`)
+      mkdirSync(dir, { recursive: true })
+      const hash = createHash('sha256').update(`file-${i}`).digest('hex')
+      writeFileSync(join(dir, `f${i}.txt`), `export const f${i} = "${hash.repeat(12)}";\n`)
+    }
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'base')
+
+    const measure = async (forceFallback: boolean) => {
+      const baseTransport = localTransport()
+      let tarBytes = 0
+      const transport = {
+        start(script: string) {
+          if (forceFallback && script.includes('diff --no-renames --name-only -z')) return baseTransport.start('exit 128')
+          const child = baseTransport.start(script)
+          if (script.includes('tar --null --no-recursion')) child.stdout.on('data', chunk => { tarBytes += chunk.length })
+          return child
+        },
+      }
+      const runtime = createSshSandboxRuntime({ host: 'local', transport, root: join(root, forceFallback ? 'remote-full' : 'remote-delta'), path: process.env.PATH! })
+      const plan = await runtime.prepare(input(checkout))
+      const session = await runtime.open(input(checkout), { executionAuthority: plan.executionAuthority })
+      try {
+        await session.exec('sh', ['-c', 'echo mod0 >> d0/f0.txt; echo mod1 >> d0/f1.txt; echo mod2 >> d0/f2.txt; echo brand-new > brand-new.txt; rm d0/f3.txt'])
+        const oldTime = new Date(1_700_000_000_000)
+        for (let i = 0; i < 2000; i++) utimesSync(join(checkout, `d${Math.floor(i / 100)}`, `f${i}.txt`), oldTime, oldTime)
+        await session.importWorkspace(checkout)
+        let touched = 0
+        for (let i = 0; i < 2000; i++) {
+          const filePath = join(checkout, `d${Math.floor(i / 100)}`, `f${i}.txt`)
+          if (!existsSync(filePath) || statSync(filePath).mtimeMs !== oldTime.getTime()) touched++
+        }
+        assert.equal(readFileSync(join(checkout, 'brand-new.txt'), 'utf8'), 'brand-new\n')
+        assert.equal(existsSync(join(checkout, 'd0', 'f3.txt')), false)
+        assert.match(readFileSync(join(checkout, 'd0', 'f0.txt'), 'utf8'), /mod0\n$/)
+        return { tarBytes, touched }
+      }
+      finally {
+        await session.close()
+        git(checkout, 'checkout', '--', '.')
+        rmSync(join(checkout, 'brand-new.txt'), { force: true })
+      }
+    }
+
+    const full = await measure(true)
+    const delta = await measure(false)
+    assert.equal(full.touched, 2000)
+    assert.equal(delta.touched, 4)
+    assert.ok(delta.tarBytes < full.tarBytes * 0.05, `expected >=95% tar reduction, got ${delta.tarBytes} vs ${full.tarBytes}`)
+  }
+  finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('delta importWorkspace matches full import on dirty checkouts, commits, renames, symlinks, no-ops and fallback', async () => {
+  const runScenario = async (forceFallback: boolean) => {
+    const root = mkdtempSync(join(tmpdir(), `placement-equiv-${forceFallback ? 'full' : 'delta'}-`))
+    try {
+      const { checkout } = preparedMerge(root)
+      writeFileSync(join(checkout, 'rename-me.txt'), 'rename body\n')
+      writeFileSync(join(checkout, 'exec.sh'), '#!/bin/sh\necho hi\n')
+      chmodSync(join(checkout, 'exec.sh'), 0o755)
+      symlinkSync('keep.txt', join(checkout, 'link.txt'))
+      git(checkout, 'add', 'rename-me.txt', 'exec.sh', 'link.txt')
+      writeFileSync(join(checkout, 'host-untracked.txt'), 'temp\n')
+
+      const baseTransport = localTransport()
+      let tarCalls = 0
+      const transport = {
+        start(script: string) {
+          if (forceFallback && script.includes('diff --no-renames --name-only -z')) return baseTransport.start('exit 128')
+          if (script.includes('tar --null --no-recursion')) tarCalls++
+          return baseTransport.start(script)
+        },
+      }
+      const runtime = createSshSandboxRuntime({ host: 'local', transport, root: join(root, 'remote'), path: process.env.PATH! })
+      const plan = await runtime.prepare(input(checkout))
+      const session = await runtime.open(input(checkout), { executionAuthority: plan.executionAuthority })
+      try {
+        const ops = await session.exec('sh', ['-c', [
+          'git -c user.name=t -c user.email=t@t commit -qm "box commit"',
+          'git mv rename-me.txt renamed.txt',
+          'git checkout HEAD -- keep.txt',
+          'rm -f host-untracked.txt',
+          'ln -sf renamed.txt link.txt',
+          'printf "#!/bin/sh\\necho ok\\n" > added.sh && chmod 755 added.sh',
+          'echo untracked > box-new.txt',
+          'git update-index --assume-unchanged file.txt && echo hidden-edit > file.txt',
+        ].join(' && ')])
+        assert.equal(ops.ok, true, ops.stderr)
+
+        await session.importWorkspace(checkout)
+        const after = snapshotTree(checkout)
+        return { after, tarCalls }
+      }
+      finally {
+        await session.close()
+      }
+    }
+    finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  const full = await runScenario(true)
+  const delta = await runScenario(false)
+  assert.deepEqual(delta.after, full.after)
+  assert.equal(delta.tarCalls, 1)
+
+  // Clean no-op import skips tar completely.
+  const noopRoot = mkdtempSync(join(tmpdir(), 'placement-noop-'))
+  try {
+    const checkout = join(noopRoot, 'checkout')
+    mkdirSync(checkout)
+    git(checkout, 'init', '-q', '-b', 'main')
+    git(checkout, 'remote', 'add', 'origin', 'https://example.invalid/noop.git')
+    writeFileSync(join(checkout, 'a.txt'), 'a\n')
+    git(checkout, 'add', '.')
+    git(checkout, 'commit', '-qm', 'base')
+    const baseTransport = localTransport()
+    let tarCalls = 0
+    const transport = {
+      start(script: string) {
+        if (script.includes('tar --null --no-recursion')) tarCalls++
+        return baseTransport.start(script)
+      },
+    }
+    const runtime = createSshSandboxRuntime({ host: 'local', transport, root: join(noopRoot, 'remote'), path: process.env.PATH! })
+    const plan = await runtime.prepare(input(checkout))
+    const session = await runtime.open(input(checkout), { executionAuthority: plan.executionAuthority })
+    try {
+      await session.importWorkspace(checkout)
+      assert.equal(tarCalls, 0)
+    }
+    finally {
+      await session.close()
+    }
+  }
+  finally {
+    rmSync(noopRoot, { recursive: true, force: true })
+  }
 })

@@ -309,6 +309,8 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   const assertOpen = () => { if (closing) throw new Error('[placement] Sandbox session is closed.') }
   let mirror: string | undefined
   let generatedCodexConfig = false
+  let materializedHead: string | undefined
+  let materializedCheckout: string | undefined
   // Hash of the dependency inputs of the last successful install in this Box. A refresh with the
   // same inputs reuses it: 2026-10-19 fleet refreshes reinstalled every time, p50 30 s.
   let installedInputs: string | undefined
@@ -540,6 +542,8 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       if (unpacked.code === workspaceExit && missingObject.test(unpacked.stderr) && !diskFailure.test(unpacked.stderr)) throw new PlacementWorkspaceError(`[placement] workspace upload failed: ${unpacked.stderr.trim().slice(-2000)}`)
       if (unpacked.code !== 0) throw new Error(`[placement] workspace upload failed (${unpacked.code}): ${unpacked.stderr.trim().slice(-2000)}`)
       if (unpacked.stdout.toString().trim() !== head) throw new PlacementWorkspaceError(`[placement] Box HEAD does not match the host checkout ${head}.`)
+      materializedHead = head
+      materializedCheckout = await realpath(checkout)
       const listed = async (args: string[]) => (await hostGit(checkout, [...args, '-z'])).toString('utf8').split('\0').filter(Boolean)
       // Unstaged edits, conflicted files with their markers and untracked files that are not ignored.
       const changed = new Set([...await listed(['ls-files', '--modified', '--others', '--exclude-standard']), ...await listed(['diff', '--name-only', '--diff-filter=U'])])
@@ -566,17 +570,75 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     },
     async importWorkspace(checkout, abortSignal) {
       const list = (output: Buffer) => output.toString('utf8').split('\0').filter(path => path && !isAbsolute(path) && !path.split('/').some(part => part === '..' || part === '.git'))
-      const remote = list((await shell(`git -C ${q(work)} -c core.fsmonitor=false ls-files --cached --others --exclude-standard -z`, 'Box file listing', { signal: abortSignal })).stdout)
-      const local = list(await hostGit(checkout, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']))
+      const root = await realpath(checkout)
+      const inside = (path: string) => { const part = relative(root, path); return part === '' || (!part.startsWith('..') && !isAbsolute(part)) }
+
+      // Prefer a delta against the materialized HEAD so untouched tracked files do not cross SSH or rewrite on host.
+      // Fall back to the full workspace listing if HEAD is unavailable, Box git config defines clean filters, or delta discovery fails.
+      let pathsToSync: Set<string> | undefined
+      let pathsToFetch: string[] | undefined
+      if (materializedHead && materializedCheckout === root) {
+        try {
+          const boxFilters = await runScript(transport, `git -C ${q(work)} config --local --get-regexp '^filter\\..*\\.clean$'`, { signal: abortSignal })
+          if (boxFilters.code === 1) {
+            const boxDiff = await runScript(transport, `git -C ${q(work)} -c core.fsmonitor=false -c core.fileMode=true diff --no-renames --name-only -z ${q(materializedHead)}`, { signal: abortSignal })
+            if (boxDiff.code === 0) {
+              const [boxStaged, boxUntracked, boxFlagged, hostDiff, hostStaged, hostUntracked, hostDeleted] = await Promise.all([
+                runScript(transport, `git -C ${q(work)} -c core.fsmonitor=false -c core.fileMode=true diff --cached --no-renames --name-only -z ${q(materializedHead)}`, { signal: abortSignal }),
+                shell(`git -C ${q(work)} -c core.fsmonitor=false ls-files --others --exclude-standard -z`, 'Box untracked listing', { signal: abortSignal }),
+                // Include assume-unchanged (lowercase) and skip-worktree ('S') index entries that git diff skips.
+                shell(`git -C ${q(work)} -c core.fsmonitor=false ls-files -v -z | { grep -zv '^H ' || true; }`, 'Box flagged index listing', { signal: abortSignal }),
+                hostGit(checkout, ['diff', '--no-renames', '--name-only', '-z', materializedHead]),
+                hostGit(checkout, ['diff', '--cached', '--no-renames', '--name-only', '-z', materializedHead]),
+                hostGit(checkout, ['ls-files', '--others', '--exclude-standard', '-z']),
+                hostGit(checkout, ['ls-files', '--deleted', '-z']),
+              ])
+              if (boxStaged.code === 0) {
+                const flaggedPaths = boxFlagged.stdout.toString('utf8').split('\0').filter(Boolean).map(entry => entry.slice(2))
+                pathsToSync = new Set([
+                  ...list(boxDiff.stdout),
+                  ...list(boxStaged.stdout),
+                  ...list(boxUntracked.stdout),
+                  ...list(Buffer.from(flaggedPaths.join('\0'))),
+                  ...list(hostDiff),
+                  ...list(hostStaged),
+                  ...list(hostUntracked),
+                  ...list(hostDeleted),
+                ])
+                if (pathsToSync.size === 0) return
+                const present = await shell(
+                  `xargs -0 -r git --literal-pathspecs -C ${q(work)} -c core.fsmonitor=false ls-files --cached --others --exclude-standard -z --`,
+                  'Box changed file filter',
+                  { input: Buffer.from([...pathsToSync].map(path => `${path}\0`).join('')), signal: abortSignal },
+                )
+                pathsToFetch = list(present.stdout)
+              }
+            }
+          }
+        }
+        catch (error) {
+          if (abortSignal?.aborted) throw error
+          pathsToSync = undefined
+          pathsToFetch = undefined
+        }
+      }
+
+      if (!pathsToSync || !pathsToFetch) {
+        const remote = list((await shell(`git -C ${q(work)} -c core.fsmonitor=false ls-files --cached --others --exclude-standard -z`, 'Box file listing', { signal: abortSignal })).stdout)
+        const local = list(await hostGit(checkout, ['ls-files', '--cached', '--others', '--exclude-standard', '-z']))
+        pathsToSync = new Set([...remote, ...local])
+        pathsToFetch = remote
+      }
+
       const scratch = await mkdtemp(join(tmpdir(), 'vitehub-placement-import-'))
       try {
-        const archive = await shell(`cd ${q(work)} && tar --null --no-recursion --ignore-failed-read -T - -czf -`, 'Box workspace export', { input: Buffer.from(remote.map(path => `${path}\0`).join('')), signal: abortSignal })
-        const extract = spawn('tar', ['-C', scratch, '--no-same-owner', '-xzf', '-'], { stdio: ['pipe', 'ignore', 'pipe'] })
-        extract.stdin.end(archive.stdout)
-        await new Promise<void>((resolve, reject) => extract.once('close', code => code === 0 ? resolve() : reject(new Error('[placement] Box workspace archive could not be extracted.'))))
-        const root = await realpath(checkout)
-        const inside = (path: string) => { const part = relative(root, path); return part === '' || (!part.startsWith('..') && !isAbsolute(part)) }
-        for (const path of new Set([...remote, ...local])) {
+        if (pathsToFetch.length) {
+          const archive = await shell(`cd ${q(work)} && tar --null --no-recursion --ignore-failed-read -T - -czf -`, 'Box workspace export', { input: Buffer.from(pathsToFetch.map(path => `${path}\0`).join('')), signal: abortSignal })
+          const extract = spawn('tar', ['-C', scratch, '--no-same-owner', '-xzf', '-'], { stdio: ['pipe', 'ignore', 'pipe'] })
+          extract.stdin.end(archive.stdout)
+          await new Promise<void>((resolve, reject) => extract.once('close', code => code === 0 ? resolve() : reject(new Error('[placement] Box workspace archive could not be extracted.'))))
+        }
+        for (const path of pathsToSync) {
           abortSignal?.throwIfAborted()
           const destination = join(root, path)
           let parent = dirname(destination)
