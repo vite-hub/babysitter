@@ -1,6 +1,6 @@
 # Babysitter
 
-Ship changes as PRs to `main`. To release, check out the merged `origin/main` detached, run `pnpm install --frozen-lockfile`, and run `scripts/deploy.sh` in the background. It drains running passes before the restart, which can take 40 minutes. Check first that no other session is deploying: `pgrep -af '^bash .*scripts/deploy\.sh'`.
+Ship changes as PRs to `main`. To release, check out the merged `origin/main` detached, run `pnpm install --frozen-lockfile`, and run `scripts/deploy.sh` in the background. It drains running passes before the restart, which can take 40 minutes. Check first that no other session is deploying: `pgrep -af '^bash .*scripts/deploy\.sh'`. After the restart it reads the new process's journal for 30 seconds. On a 5xx or `ERR_MODULE_NOT_FOUND` it restores the previous release the same way, prints `ROLLED BACK` and exits non-zero.
 
 To restart without a release, drain first, because a plain restart interrupts running passes:
 
