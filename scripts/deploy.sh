@@ -10,9 +10,10 @@ host() { curl -fs -m 5 "localhost:$port/_vitehub/host/$1" || curl -fs -m 5 "loca
 cd "$(dirname "$0")/.."
 [ -z "$(git status --porcelain -- pnpm-lock.yaml server package.json vite.config.ts)" ] || { echo "commit first: the build bakes in the git SHA" >&2; exit 1; }
 sha=$(git rev-parse HEAD)
-# GIT_SHA, because an overflow host builds from a mirror without .git.
-fj env CI=1 GIT_SHA="$sha" BABYSITTER_PUBLIC_URL=https://babysitter.vitehub.dev pnpm build
+# Build here: fj does not copy .output/server/node_modules back from another machine, and the release needs libsql from it.
+FLEETJOBS_LOCAL=1 fj env CI=1 GIT_SHA="$sha" BABYSITTER_PUBLIC_URL=https://babysitter.vitehub.dev pnpm build
 grep -rq "$sha" .output/server || { echo "build does not contain $sha" >&2; exit 1; }
+[ -d .output/server/node_modules/libsql ] || { echo "build has no .output/server/node_modules/libsql" >&2; exit 1; }
 
 previous=$(grep -oE '/home/workspace/babysitter-release-[^/]+' "$dropin" | head -1)
 release=/home/workspace/babysitter-release-${sha:0:8}-$(date +%Y%m%d%H%M)
