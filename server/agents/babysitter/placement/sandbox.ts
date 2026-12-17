@@ -195,6 +195,40 @@ async function installCommand(checkout: string) {
   return undefined
 }
 
+/** Only seed a new Box before any tool runs. A refresh may contain local edits or a repaired lockfile. */
+function cachedInstall(root: string, key: string, run: string, command: string) {
+  const directory = `${root}/pnpm-cache/trees-v1`
+  return `(
+    cache=${q(directory)}
+    tmp=${q(`${run}/seed.tar.zst`)}
+    runtime=$(node -p 'process.platform+"-"+process.arch+"-"+process.version') || exit 1
+    entry="$cache/${key}-$runtime.tar.zst"
+    trees() { find . -name .git -prune -o -name node_modules -prune "$@"; }
+    if ! command -v zstd >/dev/null || test -n "$(trees -print -quit)" || grep -Eq 'file:[^[:space:]]|injected: true' pnpm-lock.yaml; then
+      ${command}
+      exit $?
+    fi
+    if test -f "$entry"; then
+      if tar --zstd -xf "$entry" && ${command.replace('--prefer-offline', '--offline')}; then
+        touch -c "$entry"
+        echo hit >&4
+        exit 0
+      fi
+      trees -exec rm -rf -- {} + || exit 1
+      rm -f "$entry"
+    fi
+    ${command} || exit $?
+    echo miss >&4
+    if test -d node_modules && mkdir -p "$cache" &&
+      trees -type d -print0 | ZSTD_CLEVEL=1 ZSTD_NBTHREADS=1 tar --zstd -cf "$tmp" --null -T - &&
+      test "$(stat -c %s "$tmp")" -le 1073741824 && mv -f "$tmp" "$entry"; then
+      (cd "$cache" && ls -t -- *.tar.zst | tail -n +5 | xargs -r rm -f --)
+    fi
+    rm -f "$tmp"
+    exit 0
+  )`
+}
+
 const authority = {
   credentials: 'unknown',
   environment: 'selected',
@@ -314,6 +348,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   // Hash of the dependency inputs of the last successful install in this Box. A refresh with the
   // same inputs reuses it: 2026-10-19 fleet refreshes reinstalled every time, p50 30 s.
   let installedInputs: string | undefined
+  let installCache: string | undefined
 
   const exec = async (command: string, args: readonly string[] = [], execOptions: SandboxExecOptions = {}): Promise<SandboxExecResult> => {
     assertOpen()
@@ -447,7 +482,8 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   }
 
   /** Whether the Box now has the dependencies its inputs describe. */
-  const install = async (checkout: string, abortSignal?: AbortSignal, frozen = true): Promise<boolean> => {
+  const install = async (checkout: string, abortSignal?: AbortSignal, seedInputs?: string): Promise<boolean> => {
+    const frozen = seedInputs !== undefined
     const pin = await pinnedPackageManager(checkout)
     const pinKey = pin && createHash('sha256').update(pin).digest('hex')
     base.COREPACK_HOME = `${home}/.cache/node/corepack${pinKey ? `/${pinKey}` : ''}`
@@ -462,7 +498,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       ? `if command -v corepack >/dev/null 2>&1 && manager=$(command -v pnpm) && grep -Fq ${q("require('./lib/corepack.cjs').runMain(['pnpm',")} "$manager"; then mkdir -p ${q(`${options.root}/pnpm-cache/corepack-seeds-v1`)} ${q(base.COREPACK_HOME)} && flock ${q(`${cache}.lock`)} sh -c ${q(seed)} sh ${q(cache)} ${q(pin)} ${q(staging)} && rm -rf ${q(`${base.COREPACK_HOME}/v1`)} && cp -R ${q(`${cache}/v1`)} ${q(`${base.COREPACK_HOME}/v1`)}; fi`
       : ':'
     const pid = `${run}/install.pid`
-    const script = (line: string) => `echo $$ > ${q(pid)}; cd ${q(work)} && eval "$(cat)" && { { ${prepareCorepack}; } && ${line}; } > ${q(`${run}/install.log`)} 2>&1; s=$?; tail -c 4000 ${q(`${run}/install.log`)} >&2; rm -f ${q(pid)}; exit $s`
+    const script = (line: string) => `echo $$ > ${q(pid)}; cd ${q(work)} && eval "$(cat)" && { { ${prepareCorepack}; } && ${line}; } 4>&1 > ${q(`${run}/install.log`)} 2>&1; s=$?; tail -c 4000 ${q(`${run}/install.log`)} >&2; rm -f ${q(pid)}; exit $s`
     const runInstall = async (line: string) => {
       try {
         return await runScript(transport, `exec setsid -w sh -c ${q(script(line))}`, { input: Buffer.from(exportsOf(environment())), signal: abortSignal })
@@ -472,7 +508,11 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
         throw error
       }
     }
-    let result = await runInstall(command)
+    const key = seedInputs && mirror && pin?.startsWith('pnpm@') && command.includes(pnpmInstall)
+      ? createHash('sha256').update(mirror).update(seedInputs).digest('hex')
+      : undefined
+    let result = await runInstall(key ? cachedInstall(options.root, key, run, command) : command)
+    if (key) installCache = result.stdout.toString().trim() || 'bypass'
     if (result.code !== 0 && !frozen) result = await runInstall(command.replace('--frozen-lockfile', '--no-frozen-lockfile'))
     const record = (status: 'installed' | 'failed', reason?: string) => fs.writeFile(`${work}/.git/vitehub-install.json`, Buffer.from(JSON.stringify({ status, reason, at: new Date().toISOString() })), { signal: abortSignal })
     if (result.code === 0) {
@@ -552,7 +592,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       if (deleted.length) await shell(`cd ${q(work)} && xargs -0 rm -f --`, 'deleted file removal', { input: Buffer.from(deleted.map(path => `${path}\0`).join('')), signal: abortSignal })
       step('upload')
       const inputs = await dependencyInputsHash(checkout, await dependencyInputs(checkout))
-      const installed = await install(checkout, abortSignal)
+      const installed = await install(checkout, abortSignal, inputs)
       if (installed) installedInputs = inputs
       step('install')
       for (const [path, file] of Object.entries(sandboxInput.plan.files)) await fs.writeFile(`${home}/${path}`, await file.resolve(), { signal: abortSignal })
@@ -566,7 +606,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
         if (result.code !== 0) throw new Error(`[placement] ${options.host} is missing the Sandbox requirement ${result.stdout.toString().trim() || result.stderr.trim()}.`)
       }
       step('setup')
-      log('placement.box.opened', { host: options.host, box: id, ...timings, installed, totalMs: Date.now() - startedAt })
+      log('placement.box.opened', { host: options.host, box: id, ...timings, installed, installCache, totalMs: Date.now() - startedAt })
     },
     async importWorkspace(checkout, abortSignal) {
       const list = (output: Buffer) => output.toString('utf8').split('\0').filter(path => path && !isAbsolute(path) && !path.split('/').some(part => part === '..' || part === '.git'))
@@ -669,16 +709,23 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       const startedAt = Date.now()
       installedInputs = undefined
       await uploadPaths(checkout, paths, abortSignal)
-      if (await install(checkout, abortSignal, false)) installedInputs = inputs
+      if (await install(checkout, abortSignal)) installedInputs = inputs
       log('placement.box.refreshed', { host: options.host, box: id, skipped: false, totalMs: Date.now() - startedAt })
     },
     async close() {
       return closing ??= (async () => {
         const startedAt = Date.now()
-        const kill = (signalName: string) => `for f in ${q(run)}/*.pid; do test -f "$f" && kill -s ${signalName} -- "-$(cat "$f")" 2>/dev/null; done; true`
-        await runScript(transport, `${kill('TERM')}; sleep 2; ${kill('KILL')}; ${killOwnBox(options.root, id)}`, { timeout: 30_000 }).catch(() => undefined)
-        await runScript(transport, `chmod -R u+w ${q(directory)} 2>/dev/null; rm -rf ${q(directory)}`, { timeout: 60_000 }).catch(() => undefined)
-        log('placement.box.closed', { host: options.host, box: id, totalMs: Date.now() - startedAt })
+        const stop = `for f in ${q(run)}/*.pid; do test -f "$f" && kill -s "$1" -- "-$(cat "$f")" 2>/dev/null && sent=1; done`
+        const cleanup = `
+          stop() { ${stop}; }
+          sent=0
+          stop TERM
+          if test "$sent" = 1; then sleep 2; stop KILL; fi
+          PATH=${q(options.path)} node -e ${q(killBoxProcesses)} ${q(`${options.root}/boxes`)} ${q(id)} || exit 1
+          rm -rf ${q(directory)} 2>/dev/null || { chmod -R u+w ${q(directory)}; rm -rf ${q(directory)}; }
+        `
+        const result = await runScript(transport, cleanup, { timeout: 60_000 }).catch(() => undefined)
+        log('placement.box.closed', { host: options.host, box: id, cleaned: result?.code === 0, totalMs: Date.now() - startedAt })
         for (const child of live) child.kill('SIGKILL')
         options.onClose?.(id)
       })()
@@ -687,7 +734,22 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   return session
 }
 
-/** Kills the processes of one Box by its Home, including tool commands Codex started in their own sessions. */
-function killOwnBox(root: string, id: string) {
-  return `for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' 2>/dev/null < "$e" | grep -qxF ${q(`HOME=${root}/boxes/${id}/home`)} && { p=\${e#/proc/}; kill -s KILL "\${p%/environ}" 2>/dev/null; }; done; true`
+/** Scan once for exact Box Homes. A probe also collects orphans whose Box is already gone. */
+export const killBoxProcesses = `
+const fs = require('node:fs')
+const [, boxes, stale, live] = process.argv
+const prefix = 'HOME=' + boxes + '/'
+const targets = new Set(stale.split(' '))
+const keep = new Set(live?.split(' '))
+for (const pid of fs.readdirSync('/proc')) {
+  if (!/^[0-9]+$/.test(pid)) continue
+  try {
+    const env = fs.readFileSync('/proc/' + pid + '/environ', 'utf8')
+    const home = env.split('\\0').find(entry => entry.startsWith(prefix))
+    if (!home) continue
+    const [box, name, extra] = home.slice(prefix.length).split('/')
+    if (!box || name !== 'home' || extra !== undefined || keep.has(box)) continue
+    if (targets.has(box) || (live !== undefined && !fs.existsSync(boxes + '/' + box))) process.kill(Number(pid), 'SIGKILL')
+  } catch {}
 }
+`

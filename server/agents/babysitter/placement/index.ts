@@ -8,7 +8,7 @@ import { createProcessAgentCapacity, type ProcessAgentCapacityOptions } from 'vi
 import { BabysitterPlacementCapacityError, type BabysitterPlacement, type BabysitterPlacementLease } from 'vite-hub/presets/babysitter'
 import type { SandboxRuntime } from 'vite-hub/sandbox'
 import { startModelRelay } from './relay.ts'
-import { createSshSandboxRuntime, isPlacementWorkspaceError, readHostModelProvider, remoteCodexConfig } from './sandbox.ts'
+import { createSshSandboxRuntime, isPlacementWorkspaceError, killBoxProcesses, readHostModelProvider, remoteCodexConfig } from './sandbox.ts'
 import { q, runScript, sshTransport } from './ssh.ts'
 
 export interface RemoteHost {
@@ -220,14 +220,14 @@ export function probeScript(root: string, keep: readonly string[]) {
     // The user slice caps svc-fleet below the host's free memory, so the smaller headroom counts.
     `a=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo); d=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); while [ "$d" != /sys/fs/cgroup ] && [ -n "$d" ]; do h=$(cat "$d/memory.high" 2>/dev/null); c=$(cat "$d/memory.current" 2>/dev/null); f=$(awk '$1 == "inactive_file" {print $2}' "$d/memory.stat" 2>/dev/null); case "$h" in ''|max) ;; *) r=$((h - c + \${f:-0})); [ "$r" -lt "$a" ] && a=$r ;; esac; d=$(dirname "$d"); done; echo "$a"`,
     `awk '$1 == "full" { for (i = 2; i <= NF; i++) if ($i ~ /^avg10=/) { sub(/^avg10=/, "", $i); print $i; exit } }' /proc/pressure/memory`,
-    `PATH="$HOME/.local/bin:$PATH" command -v git codex pnpm setsid flock tar >/dev/null && echo tools-ok || echo tools-missing`,
+    `PATH="$HOME/.local/bin:$PATH" command -v git codex pnpm node setsid flock tar >/dev/null && echo tools-ok || echo tools-missing`,
     // Boxes that no live pass owns: an earlier process that died, or a pass whose close failed. A Box
     // younger than 10 minutes may belong to a pass that opened after this probe read the live list.
     `stale=" "; for b in "$boxes"/*; do test -d "$b" || continue; n=\${b##*/}; ${others('$n')} && test -n "$(find "$b" -maxdepth 0 -mmin +10)" && stale="$stale$n "; done`,
     `for f in "$boxes"/*/run/*.pid; do test -f "$f" || continue; b=\${f#"$boxes"/}; b=\${b%%/*}; case "$stale" in *" $b "*) kill -s KILL -- "-$(cat "$f")" 2>/dev/null ;; esac; done; true`,
-    `for e in /proc/[0-9]*/environ; do h=$(tr '\\0' '\\n' 2>/dev/null < "$e" | sed -n "s|^HOME=$boxes/||p" | head -1); test -n "$h" || continue; b=\${h%%/*}; case "$stale" in *" $b "*) ;; *) test -d "$boxes/$b" && continue; ${others('$b')} || continue ;; esac; p=\${e#/proc/}; kill -s KILL "\${p%/environ}" 2>/dev/null; done; true`,
+    `PATH="$HOME/.local/bin:$PATH" node -e ${q(killBoxProcesses)} "$boxes" "$stale" ${q(keep.join(' '))} || exit 1`,
     // Tests can leave read-only directories behind.
-    `for n in $stale; do chmod -R u+w "$boxes/$n" 2>/dev/null; rm -rf "$boxes/$n"; done; true`,
+    `for n in $stale; do rm -rf "$boxes/$n" 2>/dev/null || { chmod -R u+w "$boxes/$n"; rm -rf "$boxes/$n"; }; done; true`,
   ].join('\n')
 }
 
@@ -238,7 +238,7 @@ export function readProbe(stdout: string, code: number, stderr: string, active: 
   const freeBytes = Number(freeText)
   const availableBytes = Number(memoryText)
   const pressure = Number(pressureText)
-  if (tools !== 'tools-ok') return { ok: false, checkedAt, home, reason: 'missing git, codex, pnpm, setsid, flock or tar' }
+  if (tools !== 'tools-ok') return { ok: false, checkedAt, home, reason: 'missing git, codex, pnpm, node, setsid, flock or tar' }
   if (![freeBytes, availableBytes, pressure].every(Number.isFinite)) return { ok: false, checkedAt, home, reason: 'disk or memory probe unavailable' }
   if (freeBytes < limits.minFreeBytes) return { ok: false, checkedAt, home, reason: `only ${Math.round(freeBytes / 1024 ** 2)} MiB disk free` }
   if (pressure > limits.maxMemoryPressure) return { ok: false, checkedAt, home, reason: `memory pressure ${pressure.toFixed(1)}% exceeds ${limits.maxMemoryPressure}%` }
