@@ -103,7 +103,13 @@ per pass, swaps it for the key of the provider that the worker's Codex config se
 the pass ends, so the real key never leaves this host. The remote Codex config holds only that
 provider's allowlisted settings, and commands Codex runs see the token empty.
 
-The host needs `git`, `codex` and `pnpm` (in `~/.local/bin` or on `PATH`), `setsid`, `flock` and `tar`.
+With `zstd` installed, a fresh Box can restore a copy of the previous pnpm install for the same
+repository, Node runtime and dependency inputs. It verifies the copy offline before use. A failed
+verification starts a clean install. The host keeps up to four compressed trees of at most 1 GiB
+each. Only initial installs with pinned pnpm can populate the cache. Check `installCache` on
+`placement.box.opened` for hits, misses and bypasses.
+
+The host needs `git`, `node`, `codex` and `pnpm` (in `~/.local/bin` or on `PATH`), `setsid`, `flock` and `tar`.
 Before each remote pass the worker checks its free disk (4 GiB), memory pressure (10%) and memory,
 admitting `(available - 2 GiB) / 2.5 GiB` passes, where available is the smaller of `MemAvailable`
 and the user's cgroup `memory.high` headroom. The same check removes Boxes, and kills their processes,

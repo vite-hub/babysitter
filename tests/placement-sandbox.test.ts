@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -409,4 +409,53 @@ test('delta importWorkspace matches full import on dirty checkouts, commits, ren
   finally {
     rmSync(noopRoot, { recursive: true, force: true })
   }
+})
+
+// The install cache is optional and needs zstd; without it every pass bypasses the cache.
+const zstd = spawnSync('zstd', ['--version']).status === 0
+
+test('fresh Boxes verify independent pnpm trees, recover from corrupt seeds and invalidate changed inputs', { skip: !zstd && 'zstd is not installed' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'placement-dependencies-'))
+  try {
+    const { checkout } = preparedMerge(root)
+    const remote = join(root, 'remote')
+    const manifest = join(checkout, 'package.json')
+    writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.0' }))
+    writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'lockfileVersion: 9\nsettings:\n  excludeLinksFromLockfile: false\n')
+    writeFileSync(join(root, 'pnpm'), `#!/bin/sh
+set -e
+case " $* " in
+  *" --offline "*) test "$(cat node_modules/pkg/value)" = original && test -L sub/node_modules/pkg || exit 1 ;;
+  *) test ! -e node_modules
+     mkdir -p node_modules/pkg sub/node_modules
+     echo original > node_modules/pkg/value
+     ln -s ../../node_modules/pkg sub/node_modules/pkg ;;
+esac
+`, { mode: 0o755 })
+    const events: unknown[] = []
+    const runtime = createSshSandboxRuntime({
+      host: 'local', transport: localTransport(), root: remote, path: `${root}:${process.env.PATH}`,
+      log(event, fields) { if (event === 'placement.box.opened') events.push(fields.installCache) },
+    })
+    async function pass() {
+      const plan = await runtime.prepare(input(checkout))
+      const session = await runtime.open(input(checkout), { executionAuthority: plan.executionAuthority })
+      try {
+        assert.equal(readFileSync(join(session.cwd!, 'sub/node_modules/pkg/value'), 'utf8'), 'original\n')
+        writeFileSync(join(session.cwd!, 'node_modules/pkg/value'), 'edited')
+      }
+      finally { await session.close() }
+    }
+    await pass()
+    await pass()
+    const cache = join(remote, 'pnpm-cache/trees-v1')
+    writeFileSync(join(cache, readdirSync(cache)[0]!), 'corrupt')
+    await pass()
+    writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.0', name: 'changed' }))
+    await pass()
+    writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'specifier: file:./local.tgz\n')
+    await pass()
+    assert.deepEqual(events, ['miss', 'hit', 'miss', 'miss', 'bypass'])
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
 })
