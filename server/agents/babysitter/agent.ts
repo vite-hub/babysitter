@@ -77,6 +77,7 @@ export default defineAgent({
       trustedAuthors: config.mergeWithoutApproval,
       markDraftsReady: config.trustedAuthors,
       bypassInheritedChecks: config.bypassInheritedChecks,
+      foldChecks: config.foldChecks,
       forkHeadBranches: config.forkHeadBranches,
     },
   },

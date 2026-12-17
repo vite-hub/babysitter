@@ -14,6 +14,7 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
     mainRepairRepos: [],
     mainRepairWorkflows: ['ci'],
     bypassInheritedChecks: {},
+    foldChecks: {},
     forkHeadBranches: {},
     counterparts: {},
     ...values,
@@ -28,6 +29,7 @@ test('an empty environment names no organization', () => {
   assert.deepEqual(config.reviewChecks, [])
   assert.deepEqual(config.trustedAuthors, [])
   assert.deepEqual(config.bypassInheritedChecks, {})
+  assert.deepEqual(config.foldChecks, {})
   assert.equal(config.mainRepair, false)
   assert.deepEqual(config.authorFilter, { authorAssociation: { allow: ['OWNER', 'MEMBER', 'COLLABORATOR'] } })
   assert.equal(config.model, 'gpt-6.2-sol')
