@@ -25,6 +25,9 @@ export default defineConfig({
             // JSON, such as {"acme/app":["ci"]}: required checks the host may merge past when they fail
             // the same way on the base branch.
             bypassInheritedChecks: env.json({ default: {} }),
+            // JSON: the checks that let a stack child land in its parent when its head ran the shorter
+            // suite of a stacked pull request and not the default branch's required checks.
+            foldChecks: env.json({ default: { 'vite-hub/vitehub': ['stacked / ci'] } }),
             // JSON, such as {"acme/app":"preview/pr-{number}"}: the branch that gets an approved fork head
             // when a required check, like pkg.pr.new, runs only on pushes to the repository.
             forkHeadBranches: env.json({ default: {} }),

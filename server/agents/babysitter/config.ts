@@ -17,6 +17,7 @@ export interface BabysitterLists {
   mainRepairRepos: readonly string[]
   mainRepairWorkflows: readonly string[]
   bypassInheritedChecks: unknown
+  foldChecks: unknown
   forkHeadBranches: unknown
   counterparts: unknown
 }
@@ -82,6 +83,9 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
     // same way on the base branch.
     // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
     bypassInheritedChecks: lists.bypassInheritedChecks as Record<string, string[]>,
+    // JSON, such as {"acme/app":["stacked / ci"]}: the checks that let a stack child land in its parent.
+    // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
+    foldChecks: lists.foldChecks as Record<string, string[]>,
     // JSON, such as {"acme/app":"preview/pr-{number}"}: where an approved fork head goes when a required
     // check runs only on pushes to the repository. The preset validates it.
     // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
