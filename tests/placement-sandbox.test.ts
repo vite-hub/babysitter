@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
@@ -411,7 +411,10 @@ test('delta importWorkspace matches full import on dirty checkouts, commits, ren
   }
 })
 
-test('fresh Boxes verify independent pnpm trees, recover from corrupt seeds and invalidate changed inputs', async () => {
+// The install cache is optional and needs zstd; without it every pass bypasses the cache.
+const zstd = spawnSync('zstd', ['--version']).status === 0
+
+test('fresh Boxes verify independent pnpm trees, recover from corrupt seeds and invalidate changed inputs', { skip: !zstd && 'zstd is not installed' }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'placement-dependencies-'))
   try {
     const { checkout } = preparedMerge(root)
