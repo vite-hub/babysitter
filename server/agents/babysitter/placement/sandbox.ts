@@ -269,7 +269,15 @@ export interface SshSandboxSession extends SandboxSession {
   refreshDependencies(checkout: string, signal?: AbortSignal): Promise<void>
 }
 
-export function createSshSandboxRuntime(options: SshSandboxRuntimeOptions): SandboxRuntime & { readonly network: 'direct' } {
+/** What a prepare phase left on the host for the pass that runs the same dependency inputs. */
+export interface PreparedDependencies {
+  /** `miss` filled the install cache, `hit` found it already filled, `bypass` means this checkout cannot use the cache. */
+  state: 'hit' | 'miss' | 'bypass' | 'none'
+  /** Hash of the checkout's dependency inputs: a later pass with the same hash starts from this state. */
+  inputs: string
+}
+
+export function createSshSandboxRuntime(options: SshSandboxRuntimeOptions): SandboxRuntime & { readonly network: 'direct', prepareDependencies(input: SandboxRuntimeInput, signal?: AbortSignal): Promise<PreparedDependencies> } {
   return {
     name: 'ssh-placement',
     // Provider processes reach loopback services of this process through SSH reverse forwards.
@@ -285,6 +293,21 @@ export function createSshSandboxRuntime(options: SshSandboxRuntimeOptions): Sand
         requirements: input.requirements.map(requirement => ({ command: requirement.command, name: requirement.name, ...(requirement.timeout === undefined ? {} : { timeout: requirement.timeout }) })),
         runtime: 'ssh-placement',
         workspace: { state: 'disposable', workDir: '.' },
+      }
+    },
+    /**
+     * The prepare phase of a job: install its dependencies in a throwaway Box so the cache holds them
+     * when a pass runs. The pass opens its Box as before and takes the cached trees only when its
+     * dependency inputs hash to the same value; otherwise it installs at its turn.
+     */
+    async prepareDependencies(input, signal) {
+      const session = await createSession(input, options)
+      try {
+        await session.materialize(input, signal)
+        return { state: session.installCache ?? 'none', inputs: await dependencyInputsHash(input.cwd!, await dependencyInputs(input.cwd!)) }
+      }
+      finally {
+        await session.close()
       }
     },
     async open(input, openOptions) {
@@ -348,7 +371,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   // Hash of the dependency inputs of the last successful install in this Box. A refresh with the
   // same inputs reuses it: 2026-10-19 fleet refreshes reinstalled every time, p50 30 s.
   let installedInputs: string | undefined
-  let installCache: string | undefined
+  let installCache: PreparedDependencies['state'] | undefined
 
   const exec = async (command: string, args: readonly string[] = [], execOptions: SandboxExecOptions = {}): Promise<SandboxExecResult> => {
     assertOpen()
@@ -512,7 +535,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       ? createHash('sha256').update(mirror).update(seedInputs).digest('hex')
       : undefined
     let result = await runInstall(key ? cachedInstall(options.root, key, run, command) : command)
-    if (key) installCache = result.stdout.toString().trim() || 'bypass'
+    if (key) { const outcome = result.stdout.toString().trim(); installCache = outcome === 'hit' || outcome === 'miss' ? outcome : 'bypass' }
     if (result.code !== 0 && !frozen) result = await runInstall(command.replace('--frozen-lockfile', '--no-frozen-lockfile'))
     const record = (status: 'installed' | 'failed', reason?: string) => fs.writeFile(`${work}/.git/vitehub-install.json`, Buffer.from(JSON.stringify({ status, reason, at: new Date().toISOString() })), { signal: abortSignal })
     if (result.code === 0) {
@@ -539,12 +562,13 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       stdout => shell(`tar -C ${q(work)} --no-same-owner -xzf -`, 'file upload', { input: stdout, signal: abortSignal }))
   }
 
-  const session: SshSandboxSession & { materialize(input: SandboxRuntimeInput, abortSignal?: AbortSignal): Promise<void> } = {
+  const session: SshSandboxSession & { readonly installCache: PreparedDependencies['state'] | undefined, materialize(input: SandboxRuntimeInput, abortSignal?: AbortSignal): Promise<void> } = {
     id,
     cwd: work,
     host: options.host,
     executionAuthority: authority,
     inspectionConcurrency: 4,
+    get installCache() { return installCache },
     fs,
     exec,
     spawn: spawnProcess,
