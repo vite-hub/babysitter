@@ -459,3 +459,36 @@ esac
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
+
+test('a prepare phase fills the install cache so the next pass starts from it, and a changed input is a miss', { skip: !zstd && 'zstd is not installed' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'placement-prepare-'))
+  try {
+    const { checkout } = preparedMerge(root)
+    const manifest = join(checkout, 'package.json')
+    writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.0' }))
+    writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'lockfileVersion: 9\n')
+    writeFileSync(join(root, 'pnpm'), `#!/bin/sh
+case " $* " in
+  *" --offline "*) test "$(cat node_modules/pkg/value)" = original || exit 1 ;;
+  *) mkdir -p node_modules/pkg && echo original > node_modules/pkg/value ;;
+esac
+`, { mode: 0o755 })
+    const events: unknown[] = []
+    const runtime = createSshSandboxRuntime({
+      host: 'local', transport: localTransport(), root: join(root, 'remote'), path: `${root}:${process.env.PATH}`,
+      log(event, fields) { if (event === 'placement.box.opened') events.push(fields.installCache) },
+    })
+    const prepared = await runtime.prepareDependencies(input(checkout))
+    assert.equal(prepared.state, 'miss')
+    assert.equal((await runtime.prepareDependencies(input(checkout))).inputs, prepared.inputs)
+    const session = await runtime.open(input(checkout), { executionAuthority: (await runtime.prepare(input(checkout))).executionAuthority })
+    await session.close()
+    writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.0', name: 'changed' }))
+    const stale = await runtime.prepareDependencies(input(checkout))
+    assert.notEqual(stale.inputs, prepared.inputs)
+    assert.equal(stale.state, 'miss')
+    assert.deepEqual(events, ['miss', 'hit', 'hit', 'miss'])
+    assert.equal(readdirSync(join(root, 'remote/boxes')).length, 0)
+  }
+  finally { rmSync(root, { recursive: true, force: true }) }
+})
