@@ -208,22 +208,30 @@ function cachedInstall(root: string, key: string, run: string, command: string) 
       ${command}
       exit $?
     fi
+    outcome=miss
     if test -f "$entry"; then
       if tar --zstd -xf "$entry" && ${command.replace('--prefer-offline', '--offline')}; then
         touch -c "$entry"
         echo hit >&4
         exit 0
       fi
+      outcome=restore-failed
       trees -exec rm -rf -- {} + || exit 1
       rm -f "$entry"
     fi
     ${command} || exit $?
-    echo miss >&4
-    if test -d node_modules && mkdir -p "$cache" &&
-      trees -type d -print0 | ZSTD_CLEVEL=1 ZSTD_NBTHREADS=1 tar --zstd -cf "$tmp" --null -T - &&
-      test "$(stat -c %s "$tmp")" -le 1073741824 && mv -f "$tmp" "$entry"; then
-      (cd "$cache" && ls -t -- *.tar.zst | tail -n +5 | xargs -r rm -f --)
+    if ! test -d node_modules || ! mkdir -p "$cache" ||
+      ! trees -type d -print0 | ZSTD_CLEVEL=1 ZSTD_NBTHREADS=1 tar --zstd -cf "$tmp" --null -T -; then
+      outcome=archive-failed
+    elif test "$(stat -c %s "$tmp")" -gt 1073741824; then
+      outcome=too-large
+    elif mv -f "$tmp" "$entry"; then
+      (cd "$cache" && find . -maxdepth 1 -name '*.tar.zst' -printf '%T@ %s %f\n' | sort -nr |
+        awk '{ bytes += $2; if (bytes > 4294967296 || NR > 32) print $3 }' | xargs -r rm -f --)
+    else
+      outcome=archive-failed
     fi
+    echo "$outcome" >&4
     rm -f "$tmp"
     exit 0
   )`
@@ -352,6 +360,11 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     XDG_STATE_HOME: `${home}/.local/state`,
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
     COREPACK_HOME: `${home}/.cache/node/corepack`,
+    // pnpm 11+ ignores npm_config_* and otherwise ties the tree to the disposable Box home.
+    pnpm_config_store_dir: `${options.root}/pnpm-store`,
+    pnpm_config_cache_dir: `${options.root}/pnpm-cache`,
+    pnpm_config_package_import_method: 'clone-or-copy',
+    npm_config_package_import_method: 'clone-or-copy',
     npm_config_store_dir: `${options.root}/pnpm-store`,
     npm_config_cache_dir: `${options.root}/pnpm-cache`,
   }
@@ -372,6 +385,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
   // same inputs reuses it: 2026-10-19 fleet refreshes reinstalled every time, p50 30 s.
   let installedInputs: string | undefined
   let installCache: PreparedDependencies['state'] | undefined
+  let installCacheReason: string | undefined
 
   const exec = async (command: string, args: readonly string[] = [], execOptions: SandboxExecOptions = {}): Promise<SandboxExecResult> => {
     assertOpen()
@@ -535,7 +549,11 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
       ? createHash('sha256').update(mirror).update(seedInputs).digest('hex')
       : undefined
     let result = await runInstall(key ? cachedInstall(options.root, key, run, command) : command)
-    if (key) { const outcome = result.stdout.toString().trim(); installCache = outcome === 'hit' || outcome === 'miss' ? outcome : 'bypass' }
+    if (key) {
+      const outcome = result.stdout.toString().trim()
+      if (outcome === 'restore-failed' || outcome === 'archive-failed' || outcome === 'too-large') installCacheReason = outcome
+      installCache = outcome === 'hit' ? 'hit' : outcome === 'miss' || outcome === 'restore-failed' ? 'miss' : 'bypass'
+    }
     if (result.code !== 0 && !frozen) result = await runInstall(command.replace('--frozen-lockfile', '--no-frozen-lockfile'))
     const record = (status: 'installed' | 'failed', reason?: string) => fs.writeFile(`${work}/.git/vitehub-install.json`, Buffer.from(JSON.stringify({ status, reason, at: new Date().toISOString() })), { signal: abortSignal })
     if (result.code === 0) {
@@ -630,7 +648,7 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
         if (result.code !== 0) throw new Error(`[placement] ${options.host} is missing the Sandbox requirement ${result.stdout.toString().trim() || result.stderr.trim()}.`)
       }
       step('setup')
-      log('placement.box.opened', { host: options.host, box: id, ...timings, installed, installCache, totalMs: Date.now() - startedAt })
+      log('placement.box.opened', { host: options.host, box: id, ...timings, installed, installCache, installCacheReason, totalMs: Date.now() - startedAt })
     },
     async importWorkspace(checkout, abortSignal) {
       const list = (output: Buffer) => output.toString('utf8').split('\0').filter(path => path && !isAbsolute(path) && !path.split('/').some(part => part === '..' || part === '.git'))

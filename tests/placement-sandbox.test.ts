@@ -424,6 +424,9 @@ test('fresh Boxes verify independent pnpm trees, recover from corrupt seeds and 
     writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'lockfileVersion: 9\nsettings:\n  excludeLinksFromLockfile: false\n')
     writeFileSync(join(root, 'pnpm'), `#!/bin/sh
 set -e
+test "$pnpm_config_store_dir" = "${remote}/pnpm-store"
+test "$pnpm_config_cache_dir" = "${remote}/pnpm-cache"
+test "$pnpm_config_package_import_method" = clone-or-copy
 case " $* " in
   *" --offline "*) test "$(cat node_modules/pkg/value)" = original && test -L sub/node_modules/pkg || exit 1 ;;
   *) test ! -e node_modules
@@ -435,7 +438,7 @@ esac
     const events: unknown[] = []
     const runtime = createSshSandboxRuntime({
       host: 'local', transport: localTransport(), root: remote, path: `${root}:${process.env.PATH}`,
-      log(event, fields) { if (event === 'placement.box.opened') events.push(fields.installCache) },
+      log(event, fields) { if (event === 'placement.box.opened') events.push(fields.installCacheReason ?? fields.installCache) },
     })
     async function pass() {
       const plan = await runtime.prepare(input(checkout))
@@ -455,7 +458,7 @@ esac
     await pass()
     writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'specifier: file:./local.tgz\n')
     await pass()
-    assert.deepEqual(events, ['miss', 'hit', 'miss', 'miss', 'bypass'])
+    assert.deepEqual(events, ['miss', 'hit', 'restore-failed', 'miss', 'bypass'])
   }
   finally { rmSync(root, { recursive: true, force: true }) }
 })
