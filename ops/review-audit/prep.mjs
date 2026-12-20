@@ -26,16 +26,17 @@ const repoOf = repository => MAIN_REPOS.includes(repository) ? repository.split(
 const REPO_OPTIONS = [ALL_REPOS, ...MAIN_REPOS.map(r => r.split('/')[1]), 'Other repos']
 
 // One copy of a row per period tab and repository tab it belongs to.
-const expand = (rows, iso) => rows.flatMap(row => [ALL, periodOf(iso(row))].flatMap(period =>
+const expand = rows => rows.flatMap(row => [ALL, periodOf(row.createdAt)].flatMap(period =>
   [ALL_REPOS, row.repository].map(repo => ({ ...row, period, repo }))))
 const strip = (rows, fields) => rows.map(row => Object.fromEntries(Object.entries(row).filter(([k]) => !fields.includes(k))))
-const groupCount = (rows, keys, extra = () => ({})) => {
+const groupCount = (rows, fields, sums = []) => {
+  const keys = ['period', 'repo', ...fields]
   const map = new Map()
   for (const row of rows) {
     const k = keys.map(key => row[key]).join('\u0000')
     const entry = map.get(k) ?? { ...Object.fromEntries(keys.map(key => [key, row[key]])), n: 0 }
     entry.n += row.n ?? 1
-    for (const [field, value] of Object.entries(extra(row))) entry[field] = (entry[field] ?? 0) + value
+    for (const field of sums) entry[field] = (entry[field] ?? 0) + row[field]
     map.set(k, entry)
   }
   return [...map.values()]
@@ -55,7 +56,8 @@ const wide = (rows, label, segment, segments) => {
   })
 }
 // Every week × series for each tab combination, zeros included, sorted by week then series, so colors and order hold.
-const complete = (rows, series, order, extra = []) => {
+const weekly = (source, series, order, extra = []) => {
+  const rows = groupCount(source, ['week', series], extra)
   const weeks = [...new Set(rows.map(r => r.week))].sort()
   const out = []
   for (const [, group] of Map.groupBy(rows, r => `${r.period}\u0000${r.repo}`)) {
@@ -67,7 +69,8 @@ const complete = (rows, series, order, extra = []) => {
   return out
 }
 const prByKey = new Map(prs.map(p => [p.key, p]))
-const touched = new Set(prs.filter(p => p.touched).map(p => p.key))
+const worked = prs.filter(p => p.touched)
+const touched = new Set(worked.map(p => p.key))
 const work = findings.filter(f => touched.has(f.pr))
 const weekOf = iso => {
   const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`)
@@ -93,13 +96,15 @@ const REPLY = { accurate: 'Accurate', inaccurate: 'Inaccurate', 'no-reply': 'No 
 const OWNER = { author: "PR author's code", babysitter: "Babysitter's code", base: 'Base or merge' }
 const SEVERITY = s => s === 'Unlabeled' ? 'No severity' : s
 
+const stratum = (pr, finding) => `${pr.createdAt < MARKERS ? 'before' : 'after'}·${finding.repository === 'vite-hub/vitehub' ? 'vitehub' : 'other'}`
 const findingById = new Map(findings.map(f => [f.id, f]))
+const EFFECT = { helped: 'Helped', neutral: 'Neutral', hurt: 'Hurt' }
 const judgedPrs = []
 const judged = []
 for (const name of readdirSync(join(dir, 'judged')).filter(n => n.endsWith('.json')).sort()) {
   for (const pr of load(join('judged', name)).prs) {
     const meta = prByKey.get(pr.pr)
-    judgedPrs.push({ ...pr, repository: repoOf(meta.repository), createdAt: meta.createdAt })
+    judgedPrs.push({ ...pr, effect: EFFECT[pr.effect], repository: repoOf(meta.repository), createdAt: meta.createdAt })
     for (const j of pr.findings) {
       const f = findingById.get(j.id)
       const reason = f.outcomeReason ?? ''
@@ -114,22 +119,17 @@ for (const name of readdirSync(join(dir, 'judged')).filter(n => n.endsWith('.jso
         pr: f.pr, url: f.id,
         title: f.title.replace(/!\[P\d Badge\]\([^)]*\)|<\/?sub>|\*\*/g, '').replace(/\s+/g, ' ').trim().slice(0, 160),
         note: j.note.slice(0, 320), createdAt: meta.createdAt,
-        stratum: `${meta.createdAt < MARKERS ? 'before' : 'after'}·${f.repository === 'vite-hub/vitehub' ? 'vitehub' : 'other'}`,
+        stratum: stratum(meta, f),
       })
     }
   }
 }
 
 // Stratum weights: findings on closed PRs the Babysitter worked on, by era and repository group.
-const closed = new Set(prs.filter(p => p.touched && (p.state === 'Merged' || p.state === 'Closed')).map(p => p.key))
-const population = {}
-for (const f of work.filter(f => closed.has(f.pr))) {
-  const p = prByKey.get(f.pr)
-  const s = `${p.createdAt < MARKERS ? 'before' : 'after'}·${f.repository === 'vite-hub/vitehub' ? 'vitehub' : 'other'}`
-  population[s] = (population[s] ?? 0) + 1
-}
-const sampled = {}
-for (const j of judged) sampled[j.stratum] = (sampled[j.stratum] ?? 0) + 1
+const closed = new Set(worked.filter(p => p.state === 'Merged' || p.state === 'Closed').map(p => p.key))
+const counts = (rows, key) => Object.fromEntries([...Map.groupBy(rows, key)].map(([name, group]) => [name, group.length]))
+const population = counts(work.filter(f => closed.has(f.pr)), f => stratum(prByKey.get(f.pr), f))
+const sampled = counts(judged, j => j.stratum)
 for (const j of judged) j.weight = population[j.stratum] / sampled[j.stratum]
 const rate = (rows, test, base) => {
   const b = rows.filter(base)
@@ -178,29 +178,28 @@ const findRows = expand(work.map(f => ({
   repository: repoOf(f.repository), reviewer: f.reviewer, severity: f.reviewer === 'Person' ? 'Person' : SEVERITY(f.severity),
   week: weekOf(f.createdAt), handling: HANDLING[f.handling] ?? 'Dismissed, replied',
   code: f.onBotCode ? "Babysitter's code" : 'Other code', createdAt: f.createdAt,
-})), r => r.createdAt)
-const findWeekReviewer = complete(groupCount(findRows, ['period', 'repo', 'week', 'reviewer']), 'reviewer', ['Pullfrog', 'Codex', 'Person'].filter(r => work.some(f => f.reviewer === r)))
-const findWeekHandling = complete(groupCount(findRows, ['period', 'repo', 'week', 'handling']), 'handling', HANDLINGS)
-const findWeekCode = complete(groupCount(findRows, ['period', 'repo', 'week', 'code']), 'code', ["Babysitter's code", 'Other code'])
-const findSeverity = groupCount(findRows, ['period', 'repo', 'severity', 'reviewer'])
+})))
+const findWeekReviewer = weekly(findRows, 'reviewer', ['Pullfrog', 'Codex', 'Person'].filter(r => work.some(f => f.reviewer === r)))
+const findWeekHandling = weekly(findRows, 'handling', HANDLINGS)
+const findWeekCode = weekly(findRows, 'code', ["Babysitter's code", 'Other code'])
+const findSeverity = groupCount(findRows, ['severity', 'reviewer'])
 
 // ---- PRs ----
-const worked = prs.filter(p => p.touched)
 const prRows = expand(worked.map(p => ({
   repository: repoOf(p.repository), createdAt: p.createdAt,
   merged: p.mergedByBot ? 1 : 0, prs: 1, findings: p.findings, botCommits: p.botCommits,
-})), r => r.createdAt)
-const totals = groupCount(prRows, ['period', 'repo'], r => ({ merged: r.merged, prs: r.prs, findings: r.findings, botCommits: r.botCommits }))
+})))
+const totals = groupCount(prRows, [], ['merged', 'prs', 'findings', 'botCommits'])
 const passRowsRaw = passes.filter(p => p.repository !== 'Unknown' && touched.has(p.pr))
 for (const t of totals) {
   const ps = passRowsRaw.filter(p => (t.repo === ALL_REPOS || repoOf(p.repository) === t.repo) && (t.period === ALL || periodOf(p.started) === t.period))
   t.passes = ps.length
   t.tokens = ps.reduce((s, p) => s + p.input, 0)
 }
-const mergedWeekly = complete(groupCount(expand(worked.filter(p => p.mergedByBot).map(p => ({ repository: repoOf(p.repository), week: weekOf(p.mergedAt), createdAt: p.mergedAt })), r => r.createdAt), ['period', 'repo', 'week', 'repository']), 'repository', REPO_OPTIONS.slice(1))
+const mergedWeekly = weekly(expand(worked.filter(p => p.mergedByBot).map(p => ({ repository: repoOf(p.repository), week: weekOf(p.mergedAt), createdAt: p.mergedAt }))), 'repository', REPO_OPTIONS.slice(1))
 const bucket = (value, edges) => edges.find(([limit]) => value < limit)[1]
 const HOUR_BUCKETS = [[1, 'Under 1 h'], [3, '1 to 3 h'], [8, '3 to 8 h'], [24, '8 to 24 h'], [72, '1 to 3 days'], [Infinity, 'Over 3 days']]
-const mergeHours = groupCount(expand(worked.filter(p => p.mergedByBot && p.hoursToMerge != null).map(p => ({ repository: repoOf(p.repository), hours: bucket(p.hoursToMerge, HOUR_BUCKETS), createdAt: p.createdAt })), r => r.createdAt), ['period', 'repo', 'hours'])
+const mergeHours = groupCount(expand(worked.filter(p => p.mergedByBot && p.hoursToMerge != null).map(p => ({ repository: repoOf(p.repository), hours: bucket(p.hoursToMerge, HOUR_BUCKETS), createdAt: p.createdAt }))), ['hours'])
   .sort((a, b) => HOUR_BUCKETS.findIndex(x => x[1] === a.hours) - HOUR_BUCKETS.findIndex(x => x[1] === b.hours))
 const repoTable = []
 for (const period of [ALL, P1, P2]) {
@@ -208,15 +207,15 @@ for (const period of [ALL, P1, P2]) {
   for (const [repository, rows] of Map.groupBy(worked.filter(inPeriod), p => repoOf(p.repository))) {
     const merged = rows.filter(p => p.mergedByBot)
     const fs = work.filter(f => repoOf(f.repository) === repository && inPeriod(prByKey.get(f.pr)))
-    const ps = passRowsRaw.filter(p => repoOf(p.repository) === repository && (period === ALL || periodOf(p.started) === period))
+    const stats = totals.find(t => t.period === period && t.repo === repository)
     repoTable.push({
       period, repository, prs: rows.length, merged: merged.length,
       hours: round(median(merged.map(p => p.hoursToMerge))),
       findingsPerPr: round(fs.length / rows.length),
-      botCommitsPerPr: round(rows.reduce((s, p) => s + p.botCommits, 0) / rows.length),
+      botCommitsPerPr: round(stats.botCommits / rows.length),
       ownCode: fs.length ? round(fs.filter(f => f.onBotCode).length / fs.length, 3) : null,
       personAfter: round(rows.filter(p => p.personCommitsAfterBot > 0).length / rows.length, 3),
-      tokensPerMerge: merged.length && ps.length ? Math.round(ps.reduce((s, p) => s + p.input, 0) / merged.length) : null,
+      tokensPerMerge: merged.length && stats.passes ? Math.round(stats.tokens / merged.length) : null,
     })
   }
 }
@@ -227,34 +226,33 @@ const passRows = expand(passRowsRaw.map(p => ({
   repository: repoOf(p.repository), week: weekOf(p.started), createdAt: p.started,
   outcome: p.pushed ? OUTCOMES[0] : p.disposition === 'Did not finish' ? OUTCOMES[3] : p.resolvedThreads ? OUTCOMES[1] : OUTCOMES[2],
   tokens: p.input, minutes: p.minutes,
-})), r => r.createdAt)
-const passWeekly = complete(groupCount(passRows, ['period', 'repo', 'week', 'outcome'], r => ({ tokens: r.tokens })), 'outcome', OUTCOMES, ['tokens'])
+})))
+const passWeekly = weekly(passRows, 'outcome', OUTCOMES, ['tokens'])
 const MINUTE_BUCKETS = [[2, 'Under 2 min'], [5, '2 to 5 min'], [15, '5 to 15 min'], [30, '15 to 30 min'], [60, '30 to 60 min'], [Infinity, 'Over 1 h']]
-const passMinutes = groupCount(passRows.filter(r => r.minutes > 0).map(r => ({ period: r.period, repo: r.repo, minutes: bucket(r.minutes, MINUTE_BUCKETS) })), ['period', 'repo', 'minutes'])
+const passMinutes = groupCount(passRows.filter(r => r.minutes > 0).map(r => ({ period: r.period, repo: r.repo, minutes: bucket(r.minutes, MINUTE_BUCKETS) })), ['minutes'])
   .sort((a, b) => MINUTE_BUCKETS.findIndex(x => x[1] === a.minutes) - MINUTE_BUCKETS.findIndex(x => x[1] === b.minutes))
 
 // ---- Judged aggregates ----
-const judgedRows = expand(judged.map(({ weight, stratum, ...j }) => ({ ...j, n: 1 })), j => j.createdAt)
-const matrixRows = groupCount(judgedRows, ['period', 'repo', 'valid', 'verdict'])
+const judgedRows = expand(judged)
+const matrixRows = groupCount(judgedRows, ['valid', 'verdict'])
   .sort((a, b) => VERDICTS.indexOf(a.verdict) - VERDICTS.indexOf(b.verdict))
 const byReviewer = wide(judgedRows, 'reviewer', 'valid', VALIDS)
 const bySeverity = wide(judgedRows, 'severity', 'valid', VALIDS)
 const verdictByReviewer = wide(judgedRows, 'reviewer', 'verdict', VERDICTS)
 const verdictByOwner = wide(judgedRows, 'owner', 'verdict', VERDICTS)
 const replyByAction = wide(judgedRows, 'action', 'reply', Object.values(REPLY))
-const whyDismissed = groupCount(judgedRows.filter(j => j.why), ['period', 'repo', 'why'])
-const effectRows = wide(expand(judgedPrs.map(p => ({
-  repository: p.repository, createdAt: p.createdAt,
-  effect: { helped: 'Helped', neutral: 'Neutral', hurt: 'Hurt' }[p.effect],
-  corrected: p.personCorrected ? 'A person corrected it' : 'No correction',
-})), r => r.createdAt), 'effect', 'corrected', ['No correction', 'A person corrected it'])
-  .sort((a, b) => ['Helped', 'Neutral', 'Hurt'].indexOf(a.effect) - ['Helped', 'Neutral', 'Hurt'].indexOf(b.effect))
-const prNotes = strip(expand(judgedPrs.map(p => ({
-  repository: p.repository, createdAt: p.createdAt, pr: p.pr,
-  effect: { helped: 'Helped', neutral: 'Neutral', hurt: 'Hurt' }[p.effect],
-  corrected: p.personCorrected ? 'Yes' : 'No', findings: p.findings.length, note: p.note.slice(0, 300),
-})), r => r.createdAt), ['createdAt', 'repository'])
-const evidence = strip(judgedRows, ['createdAt', 'n', 'why', 'action', 'owner', 'reply', 'repository'])
+const whyDismissed = groupCount(judgedRows.filter(j => j.why), ['why'])
+const judgedPrRows = expand(judgedPrs)
+const effects = Object.values(EFFECT)
+const effectRows = wide(judgedPrRows.map(({ period, repo, effect, personCorrected }) => ({
+  period, repo, effect, corrected: personCorrected ? 'A person corrected it' : 'No correction',
+})), 'effect', 'corrected', ['No correction', 'A person corrected it'])
+  .sort((a, b) => effects.indexOf(a.effect) - effects.indexOf(b.effect))
+const prNotes = judgedPrRows.map(p => ({
+  pr: p.pr, effect: p.effect, corrected: p.personCorrected ? 'Yes' : 'No',
+  findings: p.findings.length, note: p.note.slice(0, 300), period: p.period, repo: p.repo,
+}))
+const evidence = strip(judgedRows, ['createdAt', 'weight', 'stratum', 'why', 'action', 'owner', 'reply', 'repository'])
 
 // ---- Words ----
 const pct = x => x == null ? '–' : x > 0 && x < 0.005 ? 'under 1%' : `${Math.round(x * 100)}%`
@@ -411,6 +409,7 @@ report.method = [
   '**Limits.** One judge per finding. PRs with more than 12 findings add 12.',
 ].join('\n\n')
 
-writeFileSync(out, JSON.stringify(report))
+const json = JSON.stringify(report)
+writeFileSync(out, json)
 console.log(rates.filter(r => r.repo === ALL_REPOS).map(r => `${r.metric}: ${pct(r.before)} → ${pct(r.after)} (all ${pct(r.all)}, n=${r.base})`).join('\n'))
-console.log({ population, sampled, bytes: JSON.stringify(report).length, wrongDismissals: wrongDismissals.length, budget: budget.length, dismissals: dismissals.length })
+console.log({ population, sampled, bytes: json.length, wrongDismissals: wrongDismissals.length, budget: budget.length, dismissals: dismissals.length })
