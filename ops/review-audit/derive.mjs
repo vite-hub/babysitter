@@ -13,6 +13,7 @@ if (!dir) { console.error('usage: node ops/review-audit/derive.mjs <audit-dir>')
 const readJsonl = file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
 const prsRaw = readPrs(dir)
 const passesRaw = existsSync(join(dir, 'raw/passes.jsonl')) ? readJsonl(join(dir, 'raw/passes.jsonl')) : []
+const passesByPr = Map.groupBy(passesRaw, p => `${p.repository}#${p.number}`)
 
 const OUTCOME = /vitehub-babysitter-outcome:([\w-]+)/
 const severityOf = body => body.match(/\bP([0-3])\b/)?.[0] ?? (/!\[P(\d)/.exec(body)?.[0]) ?? 'Unlabeled'
@@ -38,10 +39,10 @@ for (const pr of prsRaw) {
   const botComments = comments.filter(c => BOT.test(c.author?.login ?? ''))
   const reviews = pr.reviews.nodes
   const threads = pr.reviewThreads.nodes
-  const passes = passesRaw.filter(p => p.repository === pr.repository && p.number === pr.number)
+  const key = `${pr.repository}#${pr.number}`
+  const passes = passesByPr.get(key) ?? []
   const touched = botCommits.length > 0 || botComments.length > 0 || passes.length > 0 || BOT.test(pr.mergedBy?.login ?? '')
     || threads.some(t => t.comments.nodes.some(c => BOT.test(c.author?.login ?? '')))
-  const key = `${pr.repository}#${pr.number}`
 
   let prFindings = 0
   for (const thread of threads) {
@@ -164,10 +165,10 @@ writeFileSync(join(dir, 'derived/prs.json'), JSON.stringify(prs))
 writeFileSync(join(dir, 'derived/findings.json'), JSON.stringify(findings))
 writeFileSync(join(dir, 'derived/passes.json'), JSON.stringify(passes))
 
-const touched = prs.filter(p => p.touched)
+const touched = new Set(prs.filter(p => p.touched).map(p => p.key))
 const count = (rows, field) => Object.entries(rows.reduce((m, r) => ({ ...m, [r[field]]: (m[r[field]] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1])
-console.log(`PRs ${prs.length}, touched by the Babysitter ${touched.length}, merged by it ${prs.filter(p => p.mergedByBot).length}`)
-console.log('findings on touched PRs', findings.filter(f => touched.some(p => p.key === f.pr)).length)
+console.log(`PRs ${prs.length}, touched by the Babysitter ${touched.size}, merged by it ${prs.filter(p => p.mergedByBot).length}`)
+console.log('findings on touched PRs', findings.filter(f => touched.has(f.pr)).length)
 console.log('reviewers', count(findings, 'reviewer'))
 console.log('handling', count(findings, 'handling'))
 console.log('passes', passes.length, 'dispositions', count(passes, 'disposition'))
