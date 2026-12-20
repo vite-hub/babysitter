@@ -14,6 +14,7 @@ export default defineConfig({
         server: {
           babysitter: {
             repos: env.list({ default: [] }),
+            repositoryPriorityMinutes: env.json({ default: { 'vite-hub/vitehub': 10 } }),
             maintainers: env.list({ default: [] }),
             contributors: env.list({ default: [] }),
             trustedContributors: env.list({ default: [] }),

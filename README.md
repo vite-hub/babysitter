@@ -22,6 +22,8 @@ Who and what to trust comes from the environment:
   with no approval and without write access to the repository. Their drafts stay drafts.
 - `BABYSITTER_BOT_AUTHORS` (default `renovate,dependabot`): bots whose PRs get worked. Add your
   GitHub App's name if it opens PRs.
+- `BABYSITTER_REPOSITORY_PRIORITY_MINUTES` gives watched repositories a head start among otherwise equal PRs.
+  It defaults to `{"vite-hub/vitehub":10}`. Set `{}` to turn it off. All daily limits still apply.
 - `BABYSITTER_REVIEW_CHECKS` (default none): the check names an automated reviewer posts.
 
 Set `BABYSITTER_CODE_REVIEW_ROUNDS=3` to ask a subagent to review the commit before push.
