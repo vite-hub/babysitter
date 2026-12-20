@@ -87,7 +87,7 @@ const VERDICT = {
 const verdictOf = j => j.action === 'fixed-by-person' ? 'A person fixed it' : j.action === 'not-babysitter' ? 'Nothing to grade' : VERDICT[j.verdict] ?? 'Nothing to grade'
 const VERDICTS = ['Fixed right', 'Fixed partly', 'Dismissed rightly', 'Changed a false alarm', 'Fix was wrong', 'Dismissed a real issue', 'Missed', 'A person fixed it', 'Nothing to grade']
 const VERDICT_TONES = ['good', 'fair', 'good', 'warn', 'bad', 'bad', 'bad', 'muted', 'muted']
-const VALIDS = ['Real bug', 'Real, minor', 'False positive']
+const VALIDS = Object.values(VALID)
 const ACTION = { fixed: 'Fixed', disproved: 'Disproved', declined: 'Declined', 'pre-existing': 'Pre-existing', duplicate: 'Duplicate', ignored: 'Ignored', 'fixed-by-person': 'A person fixed it', 'not-babysitter': 'Not its work' }
 const REPLY = { accurate: 'Accurate', inaccurate: 'Inaccurate', 'no-reply': 'No reply' }
 const OWNER = { author: "PR author's code", babysitter: "Babysitter's code", base: 'Base or merge' }
@@ -262,7 +262,7 @@ const R = Object.fromEntries(rates.filter(r => r.repo === ALL_REPOS).map(r => [r
 const wrongDismissals = judged.filter(j => j.why)
 const budget = wrongDismissals.filter(j => j.why === 'Push budget spent')
 const dismissals = judged.filter(dismissed)
-const segmentTones = { 'Real bug': 'bad', 'Real, minor': 'warn', 'False positive': 'muted' }
+const segmentTones = { 'Real bug': 'bad', 'Real, minor': 'warn', 'False positive': 'muted', Unclear: 'accent' }
 
 const report = {
   title: 'Babysitter review audit',
