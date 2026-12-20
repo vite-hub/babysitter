@@ -33,10 +33,7 @@ const plan = [...strata].map(([name, rows]) => {
   const n = rows.reduce((s, p) => s + byPr.get(p.key).length, 0)
   return { name, rows: rows.sort((a, b) => hash(a.key).localeCompare(hash(b.key))), share: n / totalFindings, findings: n, prs: rows.length }
 })
-// Largest remainder, at least one batch per stratum.
-for (const s of plan) s.batches = Math.floor(batches / plan.length)
 plan.sort((a, b) => b.findings - a.findings)
-for (let i = 0; plan.reduce((t, s) => t + s.batches, 0) < batches; i++) plan[i % plan.length].batches++
 
 const packet = pr => {
   const r = raw.get(pr.key)
@@ -65,9 +62,10 @@ const packet = pr => {
 mkdirSync(join(dir, 'packets'), { recursive: true })
 const manifest = []
 let index = Number(firstArg) - 1
-for (const s of plan) {
+for (const [i, s] of plan.entries()) {
   let cursor = 0
-  for (let b = 0; b < s.batches; b++) {
+  s.batches = 0
+  for (let b = i; b < batches; b += plan.length) {
     const picked = []
     let n = 0
     while (cursor < s.rows.length && n < perBatch) {
@@ -75,6 +73,8 @@ for (const s of plan) {
       picked.push(pr)
       n += picks.get(pr.key).length
     }
+    if (!picked.length) break
+    s.batches++
     const file = join(dir, 'packets', `batch-${++index}.json`)
     writeFileSync(file, JSON.stringify({ stratum: s.name, prs: picked.map(packet) }, null, 1))
     manifest.push({ batch: index, stratum: s.name, prs: picked.length, findings: n, file })
