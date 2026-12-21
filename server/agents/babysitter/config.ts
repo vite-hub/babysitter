@@ -57,6 +57,7 @@ function count(env: Env, name: string) {
 }
 
 export function babysitterConfig(lists: BabysitterLists, env: Env = process.env) {
+  const maxRounds = count(env, 'BABYSITTER_CODE_REVIEW_ROUNDS')
   const targets = counterpartTargets(lists.counterparts, lists.repos)
   const maintainers = [...lists.maintainers]
   const contributors = [...lists.contributors]
@@ -79,6 +80,7 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
       ? { author: { allow: [...maintainers, ...contributors, ...trustedContributors, ...bots] } }
       : { authorAssociation: { allow: ['OWNER', 'MEMBER', 'COLLABORATOR'] } },
     reviewChecks: [...lists.reviewChecks],
+    codeReview: maxRounds ? { maxRounds } : false as const,
     // JSON, such as {"acme/app":["ci"]}: required checks the host may merge past when they fail the
     // same way on the base branch.
     // SAFETY: The value is JSON from the environment; the preset validates its shape before use.
