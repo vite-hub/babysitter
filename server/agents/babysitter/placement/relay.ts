@@ -35,13 +35,26 @@ export async function startModelRelay(options: { upstream: string, apiKey: strin
     // The remote base URL keeps the upstream path, so the request path passes through unchanged.
     const forward = send({ protocol: upstream.protocol, hostname: upstream.hostname, port: upstream.port, method: request.method, path: request.url, headers }, (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers)
+      answer.once('error', (error) => {
+        if (!response.destroyed) response.destroy(error)
+      })
+      answer.once('close', () => {
+        if (!answer.complete && !response.destroyed) response.destroy()
+      })
       answer.pipe(response)
     })
     forward.once('error', (error) => {
-      if (!response.headersSent) response.writeHead(502, { 'content-type': 'application/json' })
+      if (response.headersSent) {
+        if (!response.destroyed) response.destroy(error)
+        return
+      }
+      response.writeHead(502, { 'content-type': 'application/json' })
       response.end(JSON.stringify({ error: { message: `placement relay: ${error.message}` } }))
     })
-    response.once('close', () => forward.destroy())
+    request.once('error', () => forward.destroy())
+    response.once('close', () => {
+      if (!response.writableFinished) forward.destroy()
+    })
     request.pipe(forward)
   })
   server.listen(0, '127.0.0.1')
