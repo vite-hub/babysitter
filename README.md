@@ -24,6 +24,15 @@ Who and what to trust comes from the environment:
   GitHub App's name if it opens PRs.
 - `BABYSITTER_REVIEW_CHECKS` (default none): the check names an automated reviewer posts.
 
+Set `BABYSITTER_CODE_REVIEW_ROUNDS=3` to ask a subagent to review the commit before push.
+The worker fixes confirmed P0 and P1 findings and can request up to three rounds in total.
+The reviewer gets instructions to read only. Codex can give it the worker's write access
+to the checkout. The review stays private. Look for `babysitter.code_review.reported` in
+the journal to verify the reviewed commit and verdict.
+
+This setting applies to every repository on the host. Zero or unset disables it.
+External review workflows and checks stay in place.
+
 By default, the first repair uses `gpt-6.2-sol` with `medium` reasoning. If CI fails on a repair
 the bot pushed, it uses `gpt-6.3-astra` for that head. Both models use `BABYSITTER_REASONING_EFFORT`.
 Set `BABYSITTER_FAILED_REPAIR_MODEL` to choose another model or leave its value empty to disable the

@@ -27,6 +27,7 @@ test('an empty environment names no organization', () => {
   assert.deepEqual(config.maintainers, [])
   assert.deepEqual(config.contributors, [])
   assert.deepEqual(config.reviewChecks, [])
+  assert.equal(config.codeReview, false)
   assert.deepEqual(config.trustedAuthors, [])
   assert.deepEqual(config.bypassInheritedChecks, {})
   assert.deepEqual(config.foldChecks, {})
@@ -80,6 +81,15 @@ test('fork head branches are a JSON map of repository to branch', () => {
   assert.deepEqual(babysitterConfig(lists(), {}).forkHeadBranches, {})
   const config = babysitterConfig(lists({ forkHeadBranches: { 'vite-hub/vitehub': 'preview/pr-{number}' } }), {})
   assert.deepEqual(config.forkHeadBranches, { 'vite-hub/vitehub': 'preview/pr-{number}' })
+})
+
+test('review rounds opt into the preset without changing external checks', () => {
+  const sources = lists({ reviewChecks: ['audit'] })
+  const config = babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '3' })
+  assert.deepEqual(config.codeReview, { maxRounds: 3 })
+  assert.deepEqual(config.reviewChecks, ['audit'])
+  assert.equal(babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '0' }).codeReview, false)
+  assert.throws(() => babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '1.5' }), /BABYSITTER_CODE_REVIEW_ROUNDS/)
 })
 
 test('counts must be non-negative integers', () => {

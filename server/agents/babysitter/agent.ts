@@ -49,6 +49,7 @@ export default defineAgent({
     // Read CI evidence, but never ask GitHub Actions to rerun a failed run.
     ciRecovery: false,
     reviewChecks: config.reviewChecks,
+    codeReview: config.codeReview,
     // Automated review never holds a merge: bot threads stop blocking once a pass assessed them,
     // and two heads in a row with nothing above P2 settle the review.
     ignoreAssessedBotThreads: true,
@@ -65,7 +66,6 @@ export default defineAgent({
     // PR checks run fast suites and main runs the full ones, so PRs that each pass can break main together.
     mainRepair: config.mainRepair,
     noFindingsReviews: ['> ✅ No new issues found.', 'Codex usage limits have been reached'],
-    // Pullfrog is the one automated reviewer. The preset already ignores the preview bots.
     ignoreFeedbackAuthors: [...babysitter.options.ignoreFeedbackAuthors, 'chatgpt-codex-connector[bot]'],
     merge: {
       strategy: 'direct',
