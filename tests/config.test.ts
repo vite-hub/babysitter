@@ -12,6 +12,7 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
     trustedContributors: [],
     botAuthors: ['renovate', 'dependabot'],
     reviewChecks: [],
+    codeReviewRepos: [],
     mainRepairRepos: [],
     mainRepairWorkflows: ['ci'],
     bypassInheritedChecks: {},
@@ -92,10 +93,13 @@ test('fork head branches are a JSON map of repository to branch', () => {
   assert.deepEqual(config.forkHeadBranches, { 'vite-hub/vitehub': 'preview/pr-{number}' })
 })
 
-test('review rounds opt into the preset without changing external checks', () => {
-  const sources = lists({ reviewChecks: ['audit'] })
-  const config = babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '3' })
-  assert.deepEqual(config.codeReview, { maxRounds: 3 })
+test('private review defaults to three rounds for selected repositories only', () => {
+  const sources = lists({ repos: ['org/app', 'org/lib'], codeReviewRepos: ['Org/App'], reviewChecks: ['audit'] })
+  assert.deepEqual(babysitterConfig(sources, {}).codeReview, { maxRounds: 3, repositories: ['org/app'] })
+  assert.equal(babysitterConfig(lists(), { BABYSITTER_CODE_REVIEW_ROUNDS: '3' }).codeReview, false)
+  assert.throws(() => babysitterConfig(lists({ codeReviewRepos: ['org/unknown'] }), { BABYSITTER_CODE_REVIEW_ROUNDS: '3' }), /BABYSITTER_CODE_REVIEW_REPOS/)
+  const config = babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '2' })
+  assert.deepEqual(config.codeReview, { maxRounds: 2, repositories: ['org/app'] })
   assert.deepEqual(config.reviewChecks, ['audit'])
   assert.equal(babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '0' }).codeReview, false)
   assert.throws(() => babysitterConfig(sources, { BABYSITTER_CODE_REVIEW_ROUNDS: '1.5' }), /BABYSITTER_CODE_REVIEW_ROUNDS/)

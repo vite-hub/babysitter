@@ -26,14 +26,19 @@ Who and what to trust comes from the environment:
   It defaults to `{"vite-hub/vitehub":10}`. Set `{}` to turn it off. All daily limits still apply.
 - `BABYSITTER_REVIEW_CHECKS` (default none): the check names an automated reviewer posts.
 
-Set `BABYSITTER_CODE_REVIEW_ROUNDS=3` to ask a subagent to review the commit before push.
-The worker fixes confirmed P0 and P1 findings and can request up to three rounds in total.
-The reviewer gets instructions to read only. Codex can give it the worker's write access
-to the checkout. The review stays private. Look for `babysitter.code_review.reported` in
-the journal to verify the reviewed commit and verdict.
-
-This setting applies to every repository on the host. Zero or unset disables it.
+Set only `BABYSITTER_CODE_REVIEW_REPOS=your-org/your-repo` to review commits before push.
+List watched repositories separated by commas. An empty list disables private review.
 External review workflows and checks stay in place.
+
+The default limit is three rounds. Leave `BABYSITTER_CODE_REVIEW_ROUNDS` unset if you
+might roll back to a version that applies this setting to every repository. On hosts
+that support repository selection, zero disables review.
+
+On a Linux host with Bubblewrap and the Codex binary at `/usr/local/bin/codex`, the
+worker calls `reviewCommit` and fixes confirmed P0 and P1 findings. Each round runs
+in a separate process with a read-only checkout, private network and a temporary
+connection to the model gateway. It has no GitHub credentials. Look for
+`babysitter.code_review.reported` in the journal to verify the commit and verdict.
 
 By default, the first repair uses `gpt-6.2-sol` with `medium` reasoning. If CI fails on a repair
 the bot pushed, it uses `gpt-6.3-astra` for that head. Both models use `BABYSITTER_REASONING_EFFORT`.

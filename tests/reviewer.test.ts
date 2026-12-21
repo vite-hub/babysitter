@@ -1,0 +1,25 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { reviewSandbox } from '../server/agents/babysitter/reviewer.ts'
+
+test('the reviewer reads Git changes but cannot write to the checkout or share the host network', {
+  skip: !existsSync('/usr/bin/bwrap'),
+}, (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'review-checkout-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q'], { cwd })
+  writeFileSync(join(cwd, 'change'), 'new content\n')
+  execFileSync('git', ['add', 'change'], { cwd })
+  const sandbox = [...reviewSandbox(cwd), '--']
+  const result = spawnSync('bwrap', [...sandbox, 'sh', '-ec',
+    'readlink /proc/self/ns/net; git -C /checkout diff --cached; touch /checkout/forbidden',
+  ], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', LC_ALL: 'C' } })
+  assert.notEqual(result.stdout.split('\n')[0], readlinkSync('/proc/self/ns/net'))
+  assert.match(result.stdout, /\+new content/)
+  assert.match(result.stderr, /Read-only file system/)
+  assert.equal(existsSync(join(cwd, 'forbidden')), false)
+})
