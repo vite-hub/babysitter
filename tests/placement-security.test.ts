@@ -39,6 +39,48 @@ test('the relay swaps a lease token for the real key and refuses it once revoked
   }
 })
 
+test('the relay aborts the downstream stream when upstream drops mid-response and still serves later requests', async () => {
+  let calls = 0
+  const upstream = createServer((_request, response) => {
+    calls++
+    if (calls === 1) {
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      response.write('data: part1\n\n')
+      setTimeout(() => response.socket?.destroy(), 20)
+      return
+    }
+    response.writeHead(200, { 'content-type': 'text/event-stream' }).end('data: recovered\n\n')
+  }).listen(0, '127.0.0.1')
+  await new Promise(resolve => upstream.once('listening', resolve))
+  const relay = await startModelRelay({ upstream: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`, apiKey: 'real-key' })
+  try {
+    const lease = relay.issue()
+    const first = await fetch(`http://127.0.0.1:${relay.port}/v1/responses`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${lease.token}` },
+      body: '{"input":"drop"}',
+    })
+    assert.equal(first.status, 200)
+    const outcome = await Promise.race([
+      first.text().then(text => ({ kind: 'resolved' as const, text }), error => ({ kind: 'rejected' as const, error })),
+      sleep(500).then(() => ({ kind: 'hung' as const })),
+    ])
+    assert.equal(outcome.kind, 'rejected', `expected aborted stream to reject immediately, got ${outcome.kind}`)
+
+    const second = await fetch(`http://127.0.0.1:${relay.port}/v1/responses`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${lease.token}` },
+      body: '{"input":"ok"}',
+    })
+    assert.equal(second.status, 200)
+    assert.equal(await second.text(), 'data: recovered\n\n')
+  }
+  finally {
+    await relay.close()
+    upstream.close()
+  }
+})
+
 test('a remote environment carries the lease token and never the real key', () => {
   const remote = leaseEnvironment({ CLIPROXY_API_KEY: 'real-key', OTHER: 'Bearer real-key', OPENAI_BASE_URL: 'http://127.0.0.1:8317/v1', HOME: '/h' }, 'real-key', 'lease-token', 'http://127.0.0.1:4000/v1')
   assert.deepEqual(remote, { OPENAI_BASE_URL: 'http://127.0.0.1:4000/v1', HOME: '/h', VITEHUB_PLACEMENT_MODEL_TOKEN: 'lease-token' })
