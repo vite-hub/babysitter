@@ -6,6 +6,7 @@ import { babysitterConfig, type BabysitterLists } from '../server/agents/babysit
 function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
   return {
     repos: [],
+    repositoryPriorityMinutes: {},
     maintainers: [],
     contributors: [],
     trustedContributors: [],
@@ -21,9 +22,17 @@ function lists(values: Partial<BabysitterLists> = {}): BabysitterLists {
   }
 }
 
+test('repository priority does not extend the allow list', () => {
+  const repositoryPriorityMinutes = { 'org/core': 10, 'org/other': 5 }
+  const config = babysitterConfig(lists({ repos: ['org/core'], repositoryPriorityMinutes }), {})
+  assert.deepEqual(config.repositories, ['org/core'])
+  assert.deepEqual(config.repositoryPriorityMinutes, repositoryPriorityMinutes)
+})
+
 test('an empty environment names no organization', () => {
   const config = babysitterConfig(lists(), {})
   assert.deepEqual(config.repositories, [])
+  assert.deepEqual(config.repositoryPriorityMinutes, {})
   assert.deepEqual(config.maintainers, [])
   assert.deepEqual(config.contributors, [])
   assert.deepEqual(config.reviewChecks, [])

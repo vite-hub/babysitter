@@ -9,6 +9,7 @@ type Env = Record<string, string | undefined>
  */
 export interface BabysitterLists {
   repos: readonly string[]
+  repositoryPriorityMinutes: unknown
   maintainers: readonly string[]
   contributors: readonly string[]
   trustedContributors: readonly string[]
@@ -68,6 +69,8 @@ export function babysitterConfig(lists: BabysitterLists, env: Env = process.env)
   const failedRepairModel = env.BABYSITTER_FAILED_REPAIR_MODEL ?? (model === 'gpt-6.2-sol' ? 'gpt-6.3-astra' : undefined)
   return {
     repositories: [...lists.repos],
+    // SAFETY: The preset validates the repository names and minute values before starting the queue.
+    repositoryPriorityMinutes: lists.repositoryPriorityMinutes as Record<string, number>,
     maintainers,
     contributors,
     // Authors without write access whose PRs merge with no approval: the bot accounts, which the gate
