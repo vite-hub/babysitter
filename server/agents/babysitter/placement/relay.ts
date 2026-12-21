@@ -33,7 +33,7 @@ export async function startModelRelay(options: { upstream: string, apiKey: strin
     for (const [name, value] of Object.entries(request.headers)) if (!hopHeaders.has(name)) headers[name] = value
     headers.authorization = `Bearer ${options.apiKey}`
     // The remote base URL keeps the upstream path, so the request path passes through unchanged.
-    const forward = send({ protocol: upstream.protocol, hostname: upstream.hostname, port: upstream.port, method: request.method, path: request.url, headers }, (answer) => {
+    const forward = send(upstream, { method: request.method, path: request.url, headers }, (answer) => {
       response.writeHead(answer.statusCode ?? 502, answer.headers)
       answer.once('error', (error) => {
         if (!response.destroyed) response.destroy(error)
