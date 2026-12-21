@@ -57,6 +57,7 @@ export default defineAgent({
     dailyPassBudget: 16,
     // Add this label to a PR to have it claimed first (after main repairs) without the daily cap.
     priorityLabels: ['babysitter:priority'],
+    issuePriorityOwner: 'onmax',
     // Stacked PRs get their own passes in parallel with the parent, so a ready child folds into the
     // parent's branch and the whole stack lands with one CI run of the root.
     repairStackChildren: true,
