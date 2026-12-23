@@ -45,7 +45,8 @@ export default defineAgent({
     placement,
     webhookPressure: true,
     admission: { inputTokens: config.inputTokens },
-    warmWorkspaces: { resumeThreads: true },
+    // Slimbook's disk stays near 92% full, so the default 15% reserve deleted every workspace and each pass cloned again.
+    warmWorkspaces: { resumeThreads: true, minFreeGb: 40, budgetGb: 20 },
     // Read CI evidence, but never ask GitHub Actions to rerun a failed run.
     ciRecovery: false,
     reviewChecks: config.reviewChecks,
