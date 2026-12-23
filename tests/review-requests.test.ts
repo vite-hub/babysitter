@@ -1,4 +1,9 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, it } from 'node:test'
 import { againPrompt, decide, githubRepo, latestRequest, MAX_AGE_MS, startPrompt } from '../ops/review-requests/review-requests.mjs'
 
@@ -79,5 +84,45 @@ describe('githubRepo', () => {
     assert.equal(githubRepo('git@github.com:onmax/Glosa.git'), 'onmax/glosa')
     assert.equal(githubRepo('https://github.com/nuxt/nuxt'), 'nuxt/nuxt')
     assert.equal(githubRepo('https://gitlab.com/a/b.git'), undefined)
+  })
+})
+
+describe('a run', () => {
+  it('starts the threads it can when the head of one PR cannot be fetched', (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-requests-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const stub = (name: string, body: string) => {
+      writeFileSync(join(dir, 'bin', name), `#!/bin/sh\n${body}\n`)
+      chmodSync(join(dir, 'bin', name), 0o755)
+    }
+    mkdirSync(join(dir, 'bin'))
+    mkdirSync(join(dir, 't3', 'userdata'), { recursive: true })
+    const asked = [request('63r6o', new Date(Date.now() - 60_000).toISOString())]
+    const broken = pullRequest(asked)
+    const healthy = { ...pullRequest(asked, 'vite-hub'), number: 7 }
+    writeFileSync(join(dir, 'prs.json'), JSON.stringify({ data: { search: { nodes: [broken, healthy] } } }))
+    stub('gh', `cat "${dir}/prs.json"`)
+    // The checkout's folder name is its repository, and only quiverdk/k8s has no pull ref to fetch.
+    stub('git', `case "$3" in
+  remote) echo "origin git@github.com:$(basename "$(dirname "$2")")/$(basename "$2").git (fetch)" ;;
+  fetch) case "$2" in */quiverdk/k8s) echo "fatal: couldn't find remote ref" >&2; exit 128 ;; esac ;;
+esac`)
+    stub('t3', `cat > /dev/null; echo '{"threadId":"t-new"}'`)
+    const db = new DatabaseSync(join(dir, 't3', 'userdata', 'statev2.sqlite'))
+    db.exec('create table projection_projects (project_id text, workspace_root text, created_at text, deleted_at text, archived_at text)')
+    for (const name of ['quiverdk/k8s', 'vite-hub/k8s']) {
+      mkdirSync(join(dir, name), { recursive: true })
+      db.prepare('insert into projection_projects values (?, ?, ?, null, null)').run(name, join(dir, name), name)
+    }
+    db.close()
+
+    const run = spawnSync(process.execPath, ['ops/review-requests/review-requests.mjs', '--state', join(dir, 'state.json')], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, T3CODE_HOME: join(dir, 't3') },
+    })
+
+    assert.equal(run.status, 1, run.stderr)
+    assert.match(run.stderr, /^quiverdk\/k8s#282: no thread started: .*\nfatal: couldn't find remote ref$/m)
+    assert.deepEqual(Object.entries(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'))).map(([key, entry]) => [key, (entry as { threadId: string }).threadId]), [['vite-hub/k8s#7', 't-new']])
   })
 })

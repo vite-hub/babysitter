@@ -220,7 +220,16 @@ async function main() {
       continue
     }
     console.log(`${key}: ${request.actor} asked at ${request.at}; start a thread in T3 project ${project.id} (${project.root})`)
-    const threadId = startThread(pr, request, project, dryRun)
+    let threadId
+    try {
+      threadId = startThread(pr, request, project, dryRun)
+    }
+    catch (error) {
+      // One PR whose head can't be fetched or whose thread can't start must not keep the PRs after it waiting. Nothing is recorded, so the next run tries it again.
+      console.error(`${key}: no thread started: ${error.message.trim()}`)
+      process.exitCode = 1
+      continue
+    }
     console.log(`${key}: thread ${threadId}`)
     state[key] = { threadId, requestedAt: request.at, head: pr.headRefOid, remote: project.remote }
     if (!dryRun) saveState(values.state, state)
