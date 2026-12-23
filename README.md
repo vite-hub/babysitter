@@ -194,8 +194,22 @@ regressions. Retire exposed holdout cases before tuning again.
 ## ViteHub version
 
 `package.json` pins a `pkg.pr.new` build of ViteHub main for `vite-hub` and every `@vite-hub/*`
-package that the app imports. To upgrade, pick a main commit whose `ci` and `pkg.pr.new` runs passed,
-replace the SHA in `package.json` and run `pnpm update vite-hub "@vite-hub/*"`. The build stops when
+package that the app imports. To upgrade, pick a ViteHub commit whose `ci` and `Continuous Releases`
+checks passed. `Continuous Releases` is the check that publishes the build to `pkg.pr.new`. Both
+lines must print `success`:
+
+```sh
+for check in ci "Continuous Releases"; do
+  gh api -X GET repos/vite-hub/vitehub/commits/<sha>/check-runs -f check_name="$check" --jq '.check_runs[].conclusion'
+done
+```
+
+Prefer a commit on main. Each merge cancels the `ci` run of the main commit before it, so the commit
+with your fix often has no finished run. Then pin the head of the pull request that carries the fix,
+after merging main into it. That build includes code that hasn't merged, so name the pull request in
+yours and move to a main commit once one passes both checks.
+
+Replace the SHA in `package.json` and run `pnpm update vite-hub "@vite-hub/*"`. The build stops when
 two ViteHub packages come from different commits.
 
 Fix ViteHub bugs in ViteHub and upgrade to the commit that has the fix. Don't patch the installed
