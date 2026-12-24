@@ -47,7 +47,8 @@ export default defineAgent({
     webhookPressure: true,
     admission: { inputTokens: config.inputTokens },
     // Slimbook's disk stays near 92% full, so the default 15% reserve deleted every workspace and each pass cloned again.
-    warmWorkspaces: { resumeThreads: true, minFreeGb: 40, budgetGb: 20 },
+    // Only a sweep applies these limits. A ViteHub workspace takes about 4 GB, so an hour between sweeps filled the disk.
+    warmWorkspaces: { resumeThreads: true, minFreeGb: 40, budgetGb: 20, sweepMinutes: 5 },
     // Read CI evidence, but never ask GitHub Actions to rerun a failed run.
     ciRecovery: false,
     reviewChecks: config.reviewChecks,
