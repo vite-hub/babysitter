@@ -7,7 +7,7 @@ import { request as httpsRequest } from 'node:https'
 import type { AddressInfo } from 'node:net'
 
 export interface ModelRelay {
-  /** Loopback port of the relay on this host. */
+  /** Loopback port on this host, or zero for a Unix socket. */
   readonly port: number
   /** A token for one lease. `revoke` makes the relay refuse it. */
   issue(): { token: string, revoke(): void }
@@ -18,7 +18,7 @@ const hopHeaders = new Set(['authorization', 'connection', 'host', 'keep-alive',
 const digest = (token: string) => createHash('sha256').update(token).digest('hex')
 
 /** `upstream` is the provider's origin; requests keep their path. */
-export async function startModelRelay(options: { upstream: string, apiKey: string }): Promise<ModelRelay> {
+export async function startModelRelay(options: { upstream: string, apiKey: string, socketPath?: string }): Promise<ModelRelay> {
   const upstream = new URL(options.upstream)
   const send = upstream.protocol === 'https:' ? httpsRequest : httpRequest
   const tokens = new Set<string>()
@@ -57,11 +57,12 @@ export async function startModelRelay(options: { upstream: string, apiKey: strin
     })
     request.pipe(forward)
   })
-  server.listen(0, '127.0.0.1')
+  if (options.socketPath) server.listen(options.socketPath)
+  else server.listen(0, '127.0.0.1')
   await new Promise<void>((resolve, reject) => server.once('listening', resolve).once('error', reject))
   return {
-    // SAFETY: The server listens on a TCP port, so address() returns an AddressInfo, not a string or null.
-    port: (server.address() as AddressInfo).port,
+    // SAFETY: The server listens on a TCP port, when no socket path was given.
+    port: options.socketPath ? 0 : (server.address() as AddressInfo).port,
     issue() {
       const token = randomBytes(32).toString('base64url')
       const key = digest(token)

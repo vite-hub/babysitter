@@ -6,6 +6,7 @@ import { passCgroupFromEnvironment } from './cgroup.ts'
 import { babysitterConfig } from './config.ts'
 import { privatePapercuts } from './papercuts.ts'
 import { placementFromEnvironment } from './placement/index.ts'
+import { readOnlyReviewer } from './reviewer.ts'
 
 const config = babysitterConfig(useServerEnv().babysitter)
 const { releaseRevision } = usePublicEnv()
@@ -50,7 +51,10 @@ export default defineAgent({
     // Read CI evidence, but never ask GitHub Actions to rerun a failed run.
     ciRecovery: false,
     reviewChecks: config.reviewChecks,
-    codeReview: config.codeReview,
+    codeReview: config.codeReview && {
+      ...config.codeReview,
+      review: readOnlyReviewer(config.model),
+    },
     // Automated review never holds a merge: bot threads stop blocking once a pass assessed them,
     // and two heads in a row with nothing above P2 settle the review.
     ignoreAssessedBotThreads: true,
