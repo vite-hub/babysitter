@@ -152,6 +152,15 @@ and the worker moves every other process from its `main` leaf into a sibling `pa
 second, enabling the memory, CPU and IO controllers on the unit. `BABYSITTER_MAIN_MEMORY_LOW`, such as
 `6G`, writes the worker's `memory.low`, so the unit's `MemoryHigh` reclaims pass pages first.
 
+The worker also writes `memory.swap.max=0` on its `main` leaf, so its own memory stays in RAM when the
+host runs short; passes can still swap. `memory.low` does not do this: it is best effort, and under it
+the kernel moved most of the worker's heap to swap, which the main thread then read back from disk a
+page at a time. No change to the unit or the host is needed, since the service owns that file. The
+worker's memory now counts in full against the unit's `MemoryMax`: when the unit runs out, the kernel
+kills its largest process, a pass or the worker itself, where before it could swap the worker out
+first. To let the worker swap again until its next restart, write `max` to `main/memory.swap.max` in
+the unit's cgroup as the service user.
+
 ## Repair a red main
 
 PR checks run the fast suites and main runs the full ones, so PRs that each pass can break main

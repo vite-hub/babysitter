@@ -2,7 +2,8 @@
 // cgroup: their page cache evicts the state database's pages and their dirty pages count against
 // the main thread's writeback budget, which froze webhooks for 20–90 s at a time (2026-11-21).
 // With systemd's `Delegate=yes` and `DelegateSubgroup=main`, the service owns its cgroup subtree,
-// so this moves every other process from the main process's leaf into a sibling cgroup.
+// so this moves every other process from the main process's leaf into a sibling cgroup, and keeps
+// the main leaf's own memory out of swap.
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 
@@ -40,6 +41,10 @@ export async function startPassCgroup(options: PassCgroupOptions): Promise<PassC
     await writeFile(join(parent, 'cgroup.subtree_control'), `+${controller}`).catch((error: Error) => log('controller.unavailable', { controller, error: error.message }))
   }
   if (options.mainMemoryLow) await writeFile(join(main, 'memory.low'), options.mainMemoryLow)
+  // memory.low is best effort, and the kernel went under it 20 million times in 32 hours: 70% of the worker's
+  // heap sat in swap and the main thread read it back from a busy disk one 4 KB page at a time (2026-12-25).
+  // memory.min would need root to set it on the unit and its slice as well; without swap the heap stays in RAM.
+  await writeFile(join(main, 'memory.swap.max'), '0').catch((error: Error) => log('swap.unavailable', { error: error.message }))
 
   let running = false
   const sweep = async () => {
