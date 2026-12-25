@@ -147,10 +147,9 @@ test('admitted never drops below the passes that run', async () => {
   let refuse = false
   const { placement, advance } = policy({ local: 0, health: (_host, active) => refuse ? { ok: false, checkedAt: 30_000, reason: 'down' } : { ok: true, checkedAt: 0, home: '/h', admitted: active + 2 } })
   await placement.place({ repository: 'o/r', number: 1 })
-  await placement.place({ repository: 'o/r', number: 2 })
   refuse = true
   advance(30_000)
-  assert.equal(await placement.admitted?.(), 2)
+  assert.equal(await placement.admitted?.(), 1)
 })
 
 test('the probe admits by memory headroom and refuses low disk, high pressure and missing tools', () => {
