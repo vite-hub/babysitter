@@ -45,6 +45,7 @@ export default defineConfig({
         // Agent State lives under the working directory. The Console journal defaults to the build
         // checkout, so a deployment sets VITEHUB_AGENT_INVOCATIONS_DATABASE_URL to a path beside it.
         providers: { state: { driver: 'sqlite', url: 'file:.vitehub/agent-state.db' } },
+        invocations: { retention: { maxSize: '2GB', maxRecords: 2000, maxAge: '14d' } },
         routes: {
           // The GitHub App still posts to the path ViteHub served before vitehub#4923 moved it to /_vitehub.
           aliases: {
