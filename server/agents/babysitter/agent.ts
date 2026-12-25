@@ -1,3 +1,4 @@
+import './threadpool.ts'
 import { defineAgent } from 'vite-hub/agent'
 import { diagnostics, nodeRuntimeResources } from 'vite-hub/agent/capabilities'
 import { usePublicEnv, useServerEnv } from 'vite-hub/env'
