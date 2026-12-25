@@ -87,6 +87,9 @@ live in drop-ins under `/etc/systemd/system/babysitter-vitehub.service.d/`. Depl
 the service and restarts it. Before you run it, check that no other deploy is draining
 (`pgrep -af '^bash scripts/deploy.sh'`).
 
+The worker starts libuv's thread pool at 32 threads instead of 4, so a GitHub connection's DNS lookup does not wait behind
+slow disk operations. Set `UV_THREADPOOL_SIZE` in the unit to use another size.
+
 On any host, Agent State goes to `.vitehub/agent-state.db` under the working directory. Set
 `VITEHUB_AGENT_INVOCATIONS_DATABASE_URL` too, such as `file:/srv/babysitter/.vitehub/invocations.sqlite`:
 without it, the Console journal lands in the build checkout. Run one process per data directory.
