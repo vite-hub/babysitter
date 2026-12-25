@@ -23,6 +23,22 @@ test('moves every process but the main one into the sibling cgroup and protects 
     assert.deepEqual(await cgroup.sweep(), [11, 12])
     assert.equal(await readFile(join(unit, 'passes/cgroup.procs'), 'utf8'), '11\n12\n')
     assert.equal(await readFile(join(unit, 'main/memory.low'), 'utf8'), '6G')
+    assert.equal(await readFile(join(unit, 'main/memory.swap.max'), 'utf8'), '0')
+  }
+  finally {
+    cgroup.stop()
+  }
+})
+
+test('still separates passes on a kernel without swap accounting', async () => {
+  const { root, unit, self } = await fixture()
+  // A directory in the file's place makes the write fail, as a missing memory.swap.max does.
+  await mkdir(join(unit, 'main/memory.swap.max'))
+  const events: string[] = []
+  const cgroup = await startPassCgroup({ name: 'passes', pid: 10, cgroupRoot: root, selfCgroup: self, log: event => events.push(event) })
+  try {
+    assert.deepEqual(await cgroup.sweep(), [11, 12])
+    assert.deepEqual(events, ['swap.unavailable', 'started'])
   }
   finally {
     cgroup.stop()
