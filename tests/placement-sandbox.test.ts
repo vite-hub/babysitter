@@ -424,9 +424,10 @@ test('fresh Boxes verify independent pnpm trees, recover from corrupt seeds and 
     writeFileSync(join(checkout, 'pnpm-lock.yaml'), 'lockfileVersion: 9\nsettings:\n  excludeLinksFromLockfile: false\n')
     writeFileSync(join(root, 'pnpm'), `#!/bin/sh
 set -e
-test "$pnpm_config_store_dir" = "${remote}/pnpm-store"
+test "$pnpm_config_store_dir" = "${remote}/pnpm-store-v2"
 test "$pnpm_config_cache_dir" = "${remote}/pnpm-cache"
 test "$pnpm_config_package_import_method" = clone-or-copy
+case " $* " in *" --config.package-import-method=clone-or-copy --config.store-dir=${remote}/pnpm-store-v2 "*) ;; *) exit 1 ;; esac
 case " $* " in
   *" --offline "*) test "$(cat node_modules/pkg/value)" = original && test -L sub/node_modules/pkg || exit 1 ;;
   *) test ! -e node_modules
@@ -451,7 +452,7 @@ esac
     }
     await pass()
     await pass()
-    const cache = join(remote, 'pnpm-cache/trees-v1')
+    const cache = join(remote, 'pnpm-cache/trees-v2')
     writeFileSync(join(cache, readdirSync(cache)[0]!), 'corrupt')
     await pass()
     writeFileSync(manifest, JSON.stringify({ packageManager: 'pnpm@10.33.0', name: 'changed' }))

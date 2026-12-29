@@ -171,7 +171,10 @@ async function dependencyInputsHash(checkout: string, paths: readonly string[]) 
   return hash.digest('hex')
 }
 
-const pnpmInstall = 'pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile'
+// Each Box gets its own copy of every file. pnpm 11 ignores the pnpm_config_* variable for the import
+// method and hard-links by default, so the layout is set with flags.
+const pnpmLayout = '--config.package-import-method=clone-or-copy --config.store-dir="$pnpm_config_store_dir" --config.modules-dir=node_modules --config.virtual-store-dir=node_modules/.pnpm --config.enable-global-virtual-store=false'
+const pnpmInstall = `pnpm install --frozen-lockfile --prefer-offline --ignore-scripts --ignore-pnpmfile ${pnpmLayout}`
 
 async function pinnedPackageManager(checkout: string): Promise<string | undefined> {
   const manifest: unknown = await readFile(join(checkout, 'package.json'), 'utf8').then(text => JSON.parse(text), () => undefined)
@@ -197,7 +200,7 @@ async function installCommand(checkout: string) {
 
 /** Only seed a new Box before any tool runs. A refresh may contain local edits or a repaired lockfile. */
 function cachedInstall(root: string, key: string, run: string, command: string) {
-  const directory = `${root}/pnpm-cache/trees-v1`
+  const directory = `${root}/pnpm-cache/trees-v2`
   return `(
     cache=${q(directory)}
     tmp=${q(`${run}/seed.tar.zst`)}
@@ -361,11 +364,11 @@ async function createSession(input: SandboxRuntimeInput, options: SshSandboxRunt
     COREPACK_ENABLE_DOWNLOAD_PROMPT: '0',
     COREPACK_HOME: `${home}/.cache/node/corepack`,
     // pnpm 11+ ignores npm_config_* and otherwise ties the tree to the disposable Box home.
-    pnpm_config_store_dir: `${options.root}/pnpm-store`,
+    pnpm_config_store_dir: `${options.root}/pnpm-store-v2`,
     pnpm_config_cache_dir: `${options.root}/pnpm-cache`,
     pnpm_config_package_import_method: 'clone-or-copy',
     npm_config_package_import_method: 'clone-or-copy',
-    npm_config_store_dir: `${options.root}/pnpm-store`,
+    npm_config_store_dir: `${options.root}/pnpm-store-v2`,
     npm_config_cache_dir: `${options.root}/pnpm-cache`,
   }
   for (const [name, resolve] of Object.entries(input.plan.env)) base[name] = await resolve()

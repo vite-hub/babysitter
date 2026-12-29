@@ -113,10 +113,12 @@ on the host and never go to PostHog. If a write fails, the pass continues.
 ## Run passes on another machine
 
 Set `BABYSITTER_REMOTE_HOSTS` to `user@host:slots` entries, such as `svc-fleet@servarica:2`, and a
-pass that this host's memory admission cannot take runs on that host. Without it, every pass runs here.
+pass that needs a fresh dependency install runs on that host, because each install writes gigabytes to this
+host's disk. When no remote host can take the pass, it runs here. A pass that can reuse the workspace kept
+from the PR's last pass prefers this host. Without the variable, every pass runs here.
 The worker reaches the host over SSH (Tailscale SSH needs no key) and keeps the queue, the checkout and
 the GitHub credentials. The host gets git objects through a mirror under `~/.vitehub-fleet`, installs
-from its own pnpm store, and runs Codex there. Codex reaches the worker's tool endpoint and a model relay
+from its own pnpm store into a separate copy per pass, and runs Codex there. Codex reaches the worker's tool endpoint and a model relay
 on this host through SSH reverse tunnels bound to the host's loopback. The relay accepts a random token
 per pass, swaps it for the key of the provider that the worker's Codex config selects, and refuses it once
 the pass ends, so the real key never leaves this host. The remote Codex config holds only that
@@ -134,8 +136,8 @@ admitting `(available - 2 GiB) / 2.5 GiB` passes, where available is the smaller
 and the user's cgroup `memory.high` headroom. The same check removes Boxes, and kills their processes,
 that no running pass owns. `BABYSITTER_REMOTE_MIN_FREE_BYTES`, `BABYSITTER_REMOTE_MAX_MEMORY_PRESSURE`,
 `BABYSITTER_REMOTE_RESERVE_BYTES` and `BABYSITTER_REMOTE_PASS_BYTES` change those limits.
-`BABYSITTER_LOCAL_SLOTS` caps the passes this host runs, such as `1`, so the rest go remote
-while this host's disk is busy.
+`BABYSITTER_LOCAL_SLOTS` caps the passes this host runs, such as `2`. Keep at least one, so passes still run
+while the remote hosts are down.
 
 The worker samples Linux I/O pressure after a webhook takes at least five seconds. If tasks waited
 for I/O at least 25% of the last ten seconds (`some avg10`), it pauses new local passes for up to
