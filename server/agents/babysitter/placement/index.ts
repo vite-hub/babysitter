@@ -1,5 +1,5 @@
-// Places each Babysitter pass on this host while local memory admission has room, then on remote
-// hosts reached over (Tailscale) SSH. This host keeps the queue, the claims and the GitHub
+// Places each Babysitter pass that needs a fresh install on a remote host reached over (Tailscale)
+// SSH, and on this host when no remote host takes it. This host keeps the queue, the claims and the GitHub
 // credentials; a remote host only runs the provider in a Sandbox. Unset BABYSITTER_REMOTE_HOSTS
 // means no placement at all.
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -40,7 +40,7 @@ export interface PlacementPolicyOptions {
   runtime(host: RemoteHost, health: HostHealth, hooks: { onOpenFailure(error: unknown): void }): RemoteLease | Promise<RemoteLease>
   log?(event: string, fields: Record<string, unknown>): void
   now?(): number
-  /** Reuse a probe this long in `admitted()`. `place()` always probes again. */
+  /** Reuse a probe this long in `admitted()`. `place()` reuses only a refusal. */
   healthTtlMs?: number
   /** Keep a host whose Sandbox failed to open out of placement this long. */
   failureCooldownMs?: number
@@ -58,7 +58,10 @@ export type Placement = BabysitterPlacement & {
   status(): { local: number, hosts: { target: string, active: number, slots: number, admitted: number, healthy: boolean | null, reason?: string }[] }
 }
 
-/** Local first, then remote hosts up to their slots and memory. */
+/**
+ * Remote hosts first, up to their slots and memory, because each fresh install writes gigabytes to this
+ * host's disk. A pass whose kept workspace is warm installs nothing here, so it prefers this host.
+ */
 export function createPlacementPolicy(options: PlacementPolicyOptions): Placement {
   const now = options.now ?? Date.now
   const log = options.log ?? (() => {})
@@ -116,26 +119,33 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
     }
   }
 
+  const placeLocal = async (pass: Parameters<BabysitterPlacement['place']>[0]): Promise<BabysitterPlacementLease | undefined> => {
+    // Read the count after the sample: concurrent placements must not all fit in the same slot.
+    const slots = pass.localPaused ? localActive : await localSlots()
+    if (localActive >= slots) return undefined
+    localActive++
+    log('placement.placed', { ...pass, host: 'local', localActive })
+    return { release: once(() => { localActive-- }) }
+  }
+
   return {
     async place(pass) {
       const key = `${pass.repository}#${pass.number}`
       const localUntil = localOnly.get(key) ?? 0
       if (localUntil <= now()) localOnly.delete(key)
-      // Read the count after the sample: concurrent placements must not all fit in the same slot.
-      const slots = pass.localPaused ? localActive : await localSlots()
-      if (localActive < slots) {
-        localActive++
-        log('placement.placed', { ...pass, host: 'local', localActive })
-        return { release: once(() => { localActive-- }) }
-      }
+      const localFirst = pass.warm || localUntil > now()
+      const kept = localFirst ? await placeLocal(pass) : undefined
+      if (kept) return kept
       if (localUntil > now()) throw new BabysitterPlacementCapacityError(`this host is full, and ${key} runs only on this host until ${new Date(localUntil).toISOString()} because a remote Box could not reproduce its checkout`)
       const candidates = hosts
         .filter(host => host.active < host.config.slots && host.downUntil <= now())
         .toSorted((left, right) => left.active / left.config.slots - right.active / right.config.slots)
       const reasons: string[] = []
       for (const host of candidates) {
-        // Probe before every remote pass: the host is shared, and its memory changes between passes.
-        const health = await probe(host)
+        // Probe before every remote pass: the host is shared, and its memory changes between passes. A host
+        // that just refused is not asked again, since a probe of an unreachable one can take a minute.
+        const refused = host.health && !host.health.ok && now() - host.health.checkedAt < healthTtlMs
+        const health = refused ? host.health! : await probe(host)
         if (!health.ok) { reasons.push(`${host.config.target}: ${health.reason}`); continue }
         // Another pass may have taken the last slot while this one probed.
         if (host.active >= hostSlots(host)) { reasons.push(`${host.config.target}: full (${host.active}/${hostSlots(host)})`); continue }
@@ -174,6 +184,8 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
         const lease: BabysitterPlacementLease = { sandbox: { runtime }, sharesHostProvider: remote.sharesHostProvider, release: once(() => { host.active--; remote.release?.() }) }
         return lease
       }
+      const fallback = localFirst ? undefined : await placeLocal(pass)
+      if (fallback) return fallback
       throw new BabysitterPlacementCapacityError(['this host is full', ...reasons].join('; '))
     },
     remoteActive,
@@ -317,8 +329,8 @@ function createEnvironmentPlacement(hosts: RemoteHost[], options: EnvironmentPla
   const live = new Set<string>()
   // The fleet's directory: its git mirrors and pnpm store are warm.
   const remoteRoot = '.vitehub-fleet'
-  // BABYSITTER_LOCAL_SLOTS caps passes on this host below what its memory admits, so the rest go
-  // remote: local passes slow the main thread's disk reads and writes (2026-11-21).
+  // BABYSITTER_LOCAL_SLOTS caps passes on this host below what its memory admits: local passes slow the
+  // main thread's disk reads and writes (2026-11-21). Keep it above 0, or nothing runs while the remotes are down.
   const localCap = nonNegative(environment.BABYSITTER_LOCAL_SLOTS, Number.POSITIVE_INFINITY)
   const local = createProcessAgentCapacity({ ...options.capacity, concurrency: options.concurrency, remoteActive: () => policy.remoteActive?.() ?? 0 }).adaptive!
   const policy = createPlacementPolicy({
