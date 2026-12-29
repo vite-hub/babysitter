@@ -104,6 +104,23 @@ test('local release frees a local slot', async () => {
   assert.deepEqual(probes, [])
 })
 
+test('a full local cap skips resource samples across repositories until a pass finishes', async () => {
+  let samples = 0
+  const { placement } = policy({ localCap: 1, localSlots: () => { samples++; return 4 } })
+  const first = await placement.place({ repository: 'org/core', number: 1, warm: true })
+  assert.equal(await placement.admitted?.(), 3)
+  const other = await placement.place({ repository: 'org/docs', number: 1, warm: true })
+  assert.ok(other.sandbox)
+  assert.equal(samples, 1)
+  first.release()
+  const next = await placement.place({ repository: 'org/docs', number: 2, warm: true })
+  assert.equal(next.sandbox, undefined)
+  assert.equal(samples, 2)
+  other.release()
+  next.release()
+  assert.equal(await placement.admitted?.(), 3)
+})
+
 test('concurrent placements never exceed the slots that memory admits', async () => {
   // The host admits one more pass than it runs; four concurrent passes must not all take it.
   const { placement } = policy({ local: 0, health: (_host, active) => ({ ok: true, checkedAt: 0, home: '/h', admitted: active + 1 }) })

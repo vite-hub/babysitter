@@ -28,6 +28,8 @@ export interface HostHealth {
 
 export interface PlacementPolicyOptions {
   hosts: readonly RemoteHost[]
+  /** Hard limit on local passes, independent of available memory. */
+  localCap?: number
   /** Slots this host admits now, counting `active` local passes. */
   localSlots(active: { local: number, remote: number }): number | Promise<number>
   /** A fresh health and memory sample of one host. `active` passes run there now. */
@@ -68,6 +70,7 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
   const healthTtlMs = options.healthTtlMs ?? 30_000
   const failureCooldownMs = options.failureCooldownMs ?? 5 * 60_000
   const localOnlyMs = options.localOnlyMs ?? 60 * 60_000
+  const localCap = options.localCap ?? Number.POSITIVE_INFINITY
   let localActive = 0
   // Passes, by `repository#number`, that wait for a local slot until the time they map to.
   const localOnly = new Map<string, number>()
@@ -112,7 +115,7 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
   const localSlots = async () => {
     try {
       const slots = await options.localSlots({ local: localActive, remote: remoteActive() })
-      return Math.max(localActive, slots)
+      return Math.max(localActive, Math.min(slots, localCap))
     }
     catch {
       return localActive
@@ -121,7 +124,8 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
 
   const placeLocal = async (pass: Parameters<BabysitterPlacement['place']>[0]): Promise<BabysitterPlacementLease | undefined> => {
     // Read the count after the sample: concurrent placements must not all fit in the same slot.
-    const slots = pass.localPaused ? localActive : await localSlots()
+    if (pass.localPaused || localActive >= localCap) return undefined
+    const slots = await localSlots()
     if (localActive >= slots) return undefined
     localActive++
     log('placement.placed', { ...pass, host: 'local', localActive })
@@ -191,7 +195,7 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
     remoteActive,
     async admitted(_signal, localPaused) {
       const stale = hosts.filter(host => host.active < host.config.slots && host.downUntil <= now() && (!host.health || now() - host.health.checkedAt >= healthTtlMs))
-      const [local] = await Promise.all([localPaused ? localActive : localSlots(), ...stale.map(probe)])
+      const [local] = await Promise.all([localPaused || localActive >= localCap ? localActive : localSlots(), ...stale.map(probe)])
       return local + hosts.reduce((total, host) => total + hostSlots(host), 0)
     },
     status() {
@@ -335,11 +339,12 @@ function createEnvironmentPlacement(hosts: RemoteHost[], options: EnvironmentPla
   const local = createProcessAgentCapacity({ ...options.capacity, concurrency: options.concurrency, remoteActive: () => policy.remoteActive?.() ?? 0 }).adaptive!
   const policy = createPlacementPolicy({
     hosts,
+    localCap,
     log,
     async localSlots(active) {
       // The sampler counts every active pass it is given as local; `remoteActive` holds the remote slots.
       const sample = await local.sample({ active: active.local, concurrency: options.concurrency, pending: 0, signal: AbortSignal.timeout(5_000) })
-      return Math.min(sample.concurrency, localCap)
+      return sample.concurrency
     },
     async probe(host, active) {
       const result = await runScript(transports.get(host.target)!, probeScript(remoteRoot, [...live]), { timeout: 60_000 })
