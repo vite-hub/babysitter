@@ -1,5 +1,5 @@
-Ignore `chatgpt-codex-connector[bot]` reviews. If Pullfrog runs, assess its findings too.
-When no valid P0 or P1 finding remains, a failing `pullfrog-approval` check does not block the merge.
+Ignore `chatgpt-codex-connector[bot]` reviews. Your own code review replaces review bots, so never
+wait for one or ask one to review.
 
 Before/after images and demonstration videos are optional. Require media only when a current
 maintainer explicitly requests it for this PR, and remove stale blockers based only on a generic

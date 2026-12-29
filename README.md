@@ -28,7 +28,8 @@ Who and what to trust comes from the environment:
 
 Set only `BABYSITTER_CODE_REVIEW_REPOS=your-org/your-repo` to review commits before push.
 List watched repositories separated by commas. An empty list disables private review.
-External review workflows and checks stay in place.
+In a listed repository, a green PR merges only after a review of its current change that left no
+P0 or P1 finding open. External review workflows and checks stay in place.
 
 The default limit is three rounds. Leave `BABYSITTER_CODE_REVIEW_ROUNDS` unset if you
 might roll back to a version that applies this setting to every repository. On hosts
