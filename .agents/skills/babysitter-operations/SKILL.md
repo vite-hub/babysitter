@@ -14,7 +14,7 @@ Read the repository instructions and operational README section. Capture the ser
 Classify the stall before changing capacity:
 
 - No selected work: inspect discovery, fingerprints, working reservations, GitHub budget, and stack-parent filtering.
-- Repeated unchanged passes: compare exact-head required checks, reviews, comments, and Pullfrog evidence. Leave known pending gates to the scheduler.
+- Repeated unchanged passes: compare exact-head required checks, reviews, comments, and `babysitter.code_review.reported` events. Leave known pending gates to the scheduler.
 - Failed or missing owners: inspect terminal errors, provider cleanup, timeouts, memory pressure, and stale active records.
 - Owners without merges: count unique pull requests repaired, merged, or closed. Completed invocations alone do not prove progress.
 

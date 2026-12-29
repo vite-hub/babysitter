@@ -74,7 +74,7 @@ export default defineAgent({
     mainRepairBranchPrefix: 'babysitter/repair-main-',
     // PR checks run fast suites and main runs the full ones, so PRs that each pass can break main together.
     mainRepair: config.mainRepair,
-    noFindingsReviews: ['> ✅ No new issues found.', 'Codex usage limits have been reached'],
+    noFindingsReviews: ['Codex usage limits have been reached'],
     ignoreFeedbackAuthors: [...babysitter.options.ignoreFeedbackAuthors, 'chatgpt-codex-connector[bot]'],
     merge: {
       strategy: 'direct',
