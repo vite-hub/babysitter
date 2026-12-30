@@ -135,7 +135,23 @@ async function t3Projects() {
   return projects
 }
 
-function loadState(file) {
+export function loadState(file, dryRun) {
+  // A complete snapshot can survive a crash between writing it and replacing the previous one.
+  const pending = `${file}.tmp`
+  if (existsSync(pending)) {
+    const raw = readFileSync(pending, 'utf8')
+    let state
+    try {
+      state = JSON.parse(raw)
+    }
+    catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+    if (state && typeof state === 'object' && !Array.isArray(state)) {
+      if (!dryRun) renameSync(pending, file)
+      return state
+    }
+  }
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 }
 
@@ -170,9 +186,17 @@ function sendToThread(pr, request, entry, dryRun) {
   const prompt = againPrompt(pr, request, entry)
   if (dryRun) {
     console.log(`  would send to thread ${entry.threadId}:\n${prompt.replace(/^/gm, '    | ')}`)
-    return
+    return true
   }
-  sh('t3', ['thread', 'send', entry.threadId, '-', '--json'], { input: prompt })
+  try {
+    sh('t3', ['thread', 'send', entry.threadId, '-', '--json'], { input: prompt })
+    return true
+  }
+  catch (error) {
+    // A deleted thread takes no message. Only a failed send should trigger a replacement.
+    console.warn(`${prKey(pr)}: thread ${entry.threadId} took no message (${error.message.split('\n')[0]}); starting a new one`)
+    return false
+  }
 }
 
 async function main() {
@@ -182,7 +206,7 @@ async function main() {
     'state': { type: 'string', default: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'review-requests', 'state.json') },
   } })
   const dryRun = values['dry-run']
-  const state = loadState(values.state)
+  const state = loadState(values.state, dryRun)
   const prs = values.pr ? [onePullRequest(values.pr)] : pendingRequests()
   let projects
   for (const pr of prs) {
@@ -202,15 +226,10 @@ async function main() {
     }
     if (action.type === 'send') {
       console.log(`${key}: ${request.actor} asked again at ${request.at}; message thread ${entry.threadId}`)
-      try {
-        sendToThread(pr, request, entry, dryRun)
+      if (sendToThread(pr, request, entry, dryRun)) {
         state[key] = { ...entry, requestedAt: request.at, head: pr.headRefOid }
         if (!dryRun) saveState(values.state, state)
         continue
-      }
-      catch (error) {
-        // A deleted thread takes no message; start a new one below. If T3 is down, the start fails too and the next run retries.
-        console.warn(`${key}: thread ${entry.threadId} took no message (${error.message.split('\n')[0]}); starting a new one`)
       }
     }
     projects ??= await t3Projects()
