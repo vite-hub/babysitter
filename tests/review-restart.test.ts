@@ -20,8 +20,9 @@ it('recovers complete JSON without a trailing newline and ignores malformed pend
 })
 
 for (const action of ['send', 'start']) {
-  it(`recovers an acknowledged ${action} after an interrupted state rename without another delivery`, () => {
+  it(`recovers an acknowledged ${action} after an interrupted state rename without another delivery`, (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'review-restart-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
     const file = join(dir, 'state.json')
     const key = 'vite-hub/example#7'
     const requestedAt = new Date().toISOString()
