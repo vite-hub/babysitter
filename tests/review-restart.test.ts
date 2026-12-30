@@ -1,10 +1,23 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { it } from 'node:test'
+import { loadState } from '../ops/review-requests/review-requests.mjs'
+
+it('recovers complete JSON without a trailing newline and ignores malformed pending JSON', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-state-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const file = join(dir, 'state.json')
+  const state = { 'vite-hub/example#7': { threadId: 'original' } }
+  writeFileSync(file, '{}')
+  writeFileSync(file + '.tmp', JSON.stringify(state, null, 2))
+  assert.deepEqual(loadState(file, false), state)
+  writeFileSync(file + '.tmp', '{\n  "broken":\n}\n')
+  assert.deepEqual(loadState(file, false), state)
+})
 
 for (const action of ['send', 'start']) {
   it(`recovers an acknowledged ${action} after an interrupted state rename without another delivery`, () => {

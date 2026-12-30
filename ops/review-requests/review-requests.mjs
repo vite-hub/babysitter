@@ -135,13 +135,19 @@ async function t3Projects() {
   return projects
 }
 
-function loadState(file, dryRun) {
+export function loadState(file, dryRun) {
   // A complete snapshot can survive a crash between writing it and replacing the previous one.
   const pending = `${file}.tmp`
   if (existsSync(pending)) {
     const raw = readFileSync(pending, 'utf8')
-    if (raw.endsWith('\n}\n')) {
-      const state = JSON.parse(raw)
+    let state
+    try {
+      state = JSON.parse(raw)
+    }
+    catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+    if (state && typeof state === 'object' && !Array.isArray(state)) {
       if (!dryRun) renameSync(pending, file)
       return state
     }
