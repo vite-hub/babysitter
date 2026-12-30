@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { ChildProcess, execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { reviewSandbox } from '../server/agents/babysitter/reviewer.ts'
+import { readOnlyReviewer, reviewSandbox } from '../server/agents/babysitter/reviewer.ts'
 
 test('the reviewer reads Git changes but cannot write to the checkout or share the host network', {
   skip: !existsSync('/usr/bin/bwrap'),
@@ -22,4 +22,22 @@ test('the reviewer reads Git changes but cannot write to the checkout or share t
   assert.match(result.stdout, /\+new content/)
   assert.match(result.stderr, /Read-only file system/)
   assert.equal(existsSync(join(cwd, 'forbidden')), false)
+})
+
+test('a superseded review stops before setup or while the model relay starts', async (t) => {
+  const env = process.env
+  t.after(() => { process.env = env })
+  process.env = {}
+  const spawn = t.mock.method(ChildProcess.prototype, 'spawn', () => assert.fail('unexpected review process'))
+  const review = readOnlyReviewer('test')
+  const input = { cwd: '/checkout', base: 'main', head: 'old', instructions: 'review' }
+  const reason = new Error('Pull request head changed.')
+  await assert.rejects(review({ ...input, signal: AbortSignal.abort(reason) }), error => error === reason)
+
+  process.env = { OPENAI_BASE_URL: 'https://example.invalid', CLIPROXY_API_KEY: 'test' }
+  const controller = new AbortController()
+  const pending = review({ ...input, signal: controller.signal })
+  controller.abort(reason)
+  await assert.rejects(pending, error => error === reason)
+  assert.equal(spawn.mock.callCount(), 0)
 })

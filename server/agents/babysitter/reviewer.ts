@@ -36,6 +36,7 @@ export function readOnlyReviewer(model: string) {
   return async ({ cwd, base, head, instructions, signal }: {
     cwd: string, base: string, head: string, instructions: string, signal: AbortSignal
   }) => {
+    signal.throwIfAborted()
     const { OPENAI_BASE_URL, CLIPROXY_API_KEY } = process.env
     if (!OPENAI_BASE_URL || !CLIPROXY_API_KEY) throw new Error('Review requires the model gateway')
     const upstream = new URL(OPENAI_BASE_URL)
@@ -43,6 +44,7 @@ export function readOnlyReviewer(model: string) {
     const relay = await startModelRelay({ socketPath, upstream: upstream.origin, apiKey: CLIPROXY_API_KEY })
     const lease = relay.issue()
     try {
+      signal.throwIfAborted()
       // Start outside the checkout so the PR cannot supply Codex settings, hooks or MCP servers.
       const run = exec('bwrap', [
         ...reviewSandbox(cwd), '--ro-bind', '/usr/local/bin/codex', '/codex',
