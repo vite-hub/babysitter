@@ -1,0 +1,9 @@
+[Unit]
+Description=Start a T3 triage thread for each new issue and outside PR
+After=t3code.service
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env node %h/vitehub/babysitter/ops/daily-triage/daily-triage.mjs
+TimeoutStartSec=600

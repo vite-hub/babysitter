@@ -56,6 +56,12 @@ merges. Remove the label to resume.
 Converting a PR back to draft does not hold it. For a maintainer or a listed bot, on a branch in
 the repository, the worker marks the draft ready again once it is green and merges it.
 
+## Land an outside pull request
+
+A PR from someone without write access merges only after a maintainer approves its current head. If
+you push a fix to it, approve the PR afterwards: the push alone does not count. A
+[daily triage](ops/daily-triage/README.md) does this for new PRs, and opens PRs for new issues.
+
 ## Run your own
 
 Fork this repository and edit `instructions.md` for your reviewer. Then:
