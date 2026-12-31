@@ -38,6 +38,7 @@ for (const action of ['send', 'start']) {
     writeFileSync(join(dir, 'gh'), '#!/bin/sh\necho "$PRS"\n', { mode: 0o755 })
     writeFileSync(join(dir, 'git'), '#!/bin/sh\necho "origin https://github.com/vite-hub/example.git"\n', { mode: 0o755 })
     writeFileSync(join(dir, 't3'), `#!/bin/sh
+while read -r _; do :; done
 echo "$2" >> "$T3CODE_HOME/log"
 echo '{"threadId":"replacement"}'
   `, { mode: 0o755 })
