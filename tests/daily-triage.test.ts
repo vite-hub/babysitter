@@ -176,6 +176,12 @@ describe('triage merge gate', () => {
     assert.equal(check('next', [approval, { ...approval, body: 'Daily triage target: next' }]), true)
   })
 
+  it('gives the reasons the preset shows as "Needs maintainer approval"', () => {
+    const wording = `a maintainer's approval of ${head.slice(0, 7)}`
+    assert.equal(check('main', []), wording)
+    assert.equal(check('main', [{ ...approval, state: 'CHANGES_REQUESTED' }]), `${wording}: max requested changes`)
+  })
+
   it('preserves manual reviews, host repairs, objections and trusted bots', () => {
     assert.equal(check('next', [{ ...approval, body: '' }]), true)
     const previous = { ...approval, commit_id: 'old' }
