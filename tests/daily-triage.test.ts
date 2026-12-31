@@ -84,7 +84,7 @@ case "$*" in
 esac
 `)
     chmodSync(join(dir, 'bin', 'gh'), 0o755)
-    const run = spawnSync(process.execPath, ['ops/daily-triage/daily-triage.mjs', 'approve', 'vite-hub/drop#1', sha], { encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` } })
+    const run = spawnSync(process.execPath, ['ops/daily-triage/daily-triage.mjs', 'approve', 'vite-hub/drop#1', sha, 'release/1'], { encoding: 'utf8', env: { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}` } })
     return { status: run.status, stderr: run.stderr, request: existsSync(join(dir, 'request')) ? readFileSync(join(dir, 'request'), 'utf8').trim() : undefined }
   }
 
@@ -96,6 +96,7 @@ esac
 
   for (const [name, options, message] of [
     ['a head that moved on', { sha: 'a'.repeat(40) }, /review that head first/],
+    ['a PR that targets another branch now', { pr: { base: { ref: 'main' } } }, /now targets main/],
     ['a held PR', { pr: { labels: [{ name: 'babysitter:skip' }] } }, /babysitter:skip/],
     ['a closed PR', { pr: { state: 'closed' } }, /is closed/],
     ['a guarded file renamed away', { files: [{ filename: 'old.txt', previous_filename: '.github/workflows/ci.yml' }] }, /Maxi decides/],

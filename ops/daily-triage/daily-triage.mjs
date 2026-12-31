@@ -2,7 +2,7 @@
 // Once a day, start one T3 thread for each new issue and outside PR in the repositories the Babysitter watches.
 // The thread runs the council skill. A PR it accepts gets an approval of the reviewed commit, and the Babysitter merges it.
 //   node ops/daily-triage/daily-triage.mjs [--dry-run] [--state <file>]
-//   node ops/daily-triage/daily-triage.mjs approve owner/repo#number <sha>
+//   node ops/daily-triage/daily-triage.mjs approve owner/repo#number <sha> <base branch>
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +59,7 @@ Maxi approved this workflow in advance for exactly the steps below. Post no comm
 const reviewSteps = (item, remote) => `1. Run \`git fetch ${remote} ${item.base} +refs/pull/${item.number}/head:refs/daily-triage/pr-${item.number}\` and note the full sha. Work on that sha only: read all of \`git diff ${remote}/${item.base}...<sha>\` before you check it out, install or run anything. If a changed line looks malicious, stop and use step 5. If the PR changes a manifest, a lockfile or install configuration, never install or run its code here; rely on its CI.
 2. Run the \`council\` skill on that diff: does the project want this change, is it correct, and is it the smallest change that does the job? Two rounds at most.
 3. If the council wants it but something must change, or it conflicts with \`${item.base}\`, push the fix or a merge of \`${item.base}\` as a normal commit to the contributor's branch, never a force push. Have the council check the final head.
-4. When the council accepts the final head with no open P0 or P1 finding, run \`node ${SCRIPT} approve ${item.key} <full sha of that head>\`. The Babysitter then squash-merges it once its checks pass. Do not merge it yourself, do not watch it, and end the turn. If the command says the head moved, go back to step 1 with the new head.
+4. When the council accepts the final head with no open P0 or P1 finding, run \`node ${SCRIPT} approve ${item.key} <full sha of that head> ${item.base}\`. The Babysitter then squash-merges it once its checks pass. Do not merge it yourself, do not watch it, and end the turn. If the command says the head moved, go back to step 1 with the new head.
 5. When the council says no or disagrees, you cannot push, or the approve command refuses for another reason, leave the PR as it is and send Maxi one decision with the \`inbox\` skill: what the PR does, what the council found, and what you recommend.`
 
 /** The first message of an item's thread. It carries identifiers only, never text from GitHub. */
@@ -98,17 +98,18 @@ ${reviewSteps(item, remote)}`
 }
 
 /** Approve exactly `sha`, unless the PR moved on, someone with write access objects, or it changes a file Maxi decides on. */
-function approve(ref, sha) {
+function approve(ref, sha, base) {
   const [, repository, number] = ref?.match(/^([^/\s]+\/[^#\s]+)#(\d+)$/) ?? []
-  if (!number || !/^[\da-f]{40}$/.test(sha ?? '')) throw new Error('usage: approve owner/repo#number <full sha>')
+  if (!number || !/^[\da-f]{40}$/.test(sha ?? '') || !base) throw new Error('usage: approve owner/repo#number <full sha> <base branch>')
   const path = `repos/${repository}/pulls/${number}`
   const pr = JSON.parse(sh('gh', ['api', path]))
   if (pr.state !== 'open' || pr.draft) throw new Error(`${ref} is ${pr.draft ? 'a draft' : pr.state}`)
   if (pr.head.sha !== sha) throw new Error(`${ref} is at ${pr.head.sha}, not ${sha}; review that head first`)
+  if (pr.base.ref !== base) throw new Error(`${ref} now targets ${pr.base.ref}, not ${base}, so the reviewed diff changed`)
   if (pr.labels.some(label => label.name === 'babysitter:skip')) throw new Error(`${ref} has the label babysitter:skip`)
 
   // The PR's own file list follows its head, so a push during this check could hide a file. This one belongs to the commit.
-  const { files } = JSON.parse(sh('gh', ['api', `repos/${repository}/compare/${encodeURIComponent(pr.base.ref)}...${sha}`]))
+  const { files } = JSON.parse(sh('gh', ['api', `repos/${repository}/compare/${encodeURIComponent(base)}...${sha}`]))
   if (files.length >= 300) throw new Error(`Maxi decides on ${ref}, because GitHub lists only its first 300 changed files`)
   const guarded = files.flatMap(file => [file.filename, file.previous_filename ?? '']).filter(needsMaxi)
   if (guarded.length) throw new Error(`Maxi decides on ${ref}, because it changes ${guarded.join(', ')}`)
@@ -218,6 +219,6 @@ if (import.meta.main) {
     'dry-run': { type: 'boolean', default: false },
     'state': { type: 'string', default: join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'daily-triage', 'state.json') },
   } })
-  if (positionals[0] === 'approve') approve(positionals[1], positionals[2])
+  if (positionals[0] === 'approve') approve(...positionals.slice(1))
   else await triage(values)
 }
