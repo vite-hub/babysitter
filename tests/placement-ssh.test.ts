@@ -23,7 +23,7 @@ function withFakeSsh(t: test.TestContext, scriptBody: string | ((dir: string) =>
 
 async function waitForFile(path: string, timeoutMs = 2000): Promise<string> {
   const deadline = Date.now() + timeoutMs
-  while (!existsSync(path)) {
+  while (!existsSync(path) || !readFileSync(path, 'utf8')) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${path}`)
     await new Promise(resolve => setTimeout(resolve, 10))
   }
