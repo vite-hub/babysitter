@@ -8,6 +8,7 @@ import { babysitterConfig } from './config.ts'
 import { privatePapercuts } from './papercuts.ts'
 import { placementFromEnvironment } from './placement/index.ts'
 import { readOnlyReviewer } from './reviewer.ts'
+import { triageApproval } from './triage-approval.ts'
 
 const config = babysitterConfig(useServerEnv().babysitter)
 const { releaseRevision } = usePublicEnv()
@@ -83,7 +84,7 @@ export default defineAgent({
       // The preset turns this on by default; it is set here so the choice is visible.
       foldStacks: true,
       // Other authors without write access, such as BABYSITTER_CONTRIBUTORS, wait for a write-access reviewer to approve their head.
-      trustedAuthors: config.mergeWithoutApproval,
+      ready: triageApproval(config.mergeWithoutApproval),
       markDraftsReady: config.trustedAuthors,
       bypassInheritedChecks: config.bypassInheritedChecks,
       foldChecks: config.foldChecks,

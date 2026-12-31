@@ -88,11 +88,11 @@ export function githubRepo(url) {
   return url.match(/github\.com[:/]([^/\s]+\/[^/\s]+?)(?:\.git)?\/?$/i)?.[1]?.toLowerCase()
 }
 
-function sh(command, args, options = {}) {
+export function sh(command, args, options = {}) {
   return execFileSync(command, args, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 32 << 20, ...options }).trim()
 }
 
-function graphql(query, variables) {
+export function graphql(query, variables) {
   const args = ['api', 'graphql', '-f', `query=${query}`]
   for (const [name, value] of Object.entries(variables)) args.push(typeof value === 'number' ? '-F' : '-f', `${name}=${value}`)
   const { data, errors } = JSON.parse(sh('gh', args))
@@ -116,7 +116,7 @@ function onePullRequest(ref) {
  * T3 projects by the GitHub repositories their checkout's remotes point at, oldest project first. T3's CLI has no
  * project list, so this reads its state database read-only.
  */
-async function t3Projects() {
+export async function t3Projects() {
   const { DatabaseSync } = await import('node:sqlite')
   const file = join(process.env.T3CODE_HOME ?? join(homedir(), '.t3'), 'userdata', 'statev2.sqlite')
   const db = new DatabaseSync(file, { readOnly: true })
@@ -155,7 +155,7 @@ export function loadState(file, dryRun) {
   return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}
 }
 
-function saveState(file, state) {
+export function saveState(file, state) {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(`${file}.tmp`, `${JSON.stringify(state, null, 2)}\n`)
   renameSync(`${file}.tmp`, file)
