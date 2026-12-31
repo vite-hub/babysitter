@@ -28,7 +28,7 @@ export function needsMaxi(path) {
   return guardedFiles.has(parts.at(-1)) || parts.some(part => guardedFolders.has(part))
 }
 
-const itemFields = 'number url createdAt author { __typename login } labels(first: 20) { nodes { name } }'
+const itemFields = 'number url createdAt author { __typename login } labels(first: 100) { totalCount nodes { name } }'
 const repositoryFields = `nameWithOwner defaultBranchRef { name }
   pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${itemFields} updatedAt isDraft authorAssociation baseRefName headRefOid } }
   issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${itemFields} closedByPullRequestsReferences(first: 1) { totalCount } } }`
@@ -40,7 +40,7 @@ const repositoryFields = `nameWithOwner defaultBranchRef { name }
 export function plan(repositories, state, now = Date.now()) {
   const fresh = date => now - Date.parse(date) <= MAX_AGE_MS
   const collect = kind => repositories.flatMap(repository => repository[kind].nodes
-    .filter(node => repository.defaultBranchRef && node.author?.__typename === 'User' && !node.labels.nodes.some(label => label.name === 'babysitter:skip'))
+    .filter(node => repository.defaultBranchRef && node.author?.__typename === 'User' && !(node.labels.totalCount > node.labels.nodes.length) && !node.labels.nodes.some(label => label.name === 'babysitter:skip'))
     .map(node => ({ ...node, kind, defaultBranch: repository.defaultBranchRef.name, repository: repository.nameWithOwner, base: node.baseRefName ?? repository.defaultBranchRef.name, key: `${repository.nameWithOwner}#${node.number}` })))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 
@@ -117,11 +117,12 @@ function approve(ref, sha, base) {
 
   const [owner, name] = repository.split('/')
   const { latestOpinionatedReviews } = graphql(`query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) {
-    latestOpinionatedReviews(first: 50, writersOnly: true) { nodes { state author { login } } } } } }`, { owner, name, number: Number(number) }).repository.pullRequest
+    latestOpinionatedReviews(first: 50, writersOnly: true) { totalCount nodes { state author { login } } } } } }`, { owner, name, number: Number(number) }).repository.pullRequest
+  if (latestOpinionatedReviews.totalCount > latestOpinionatedReviews.nodes.length) throw new Error('Maxi decides because the review list is incomplete')
   const objections = latestOpinionatedReviews.nodes.filter(review => review.state === 'CHANGES_REQUESTED').map(review => review.author?.login)
   if (objections.length) throw new Error(`${objections.join(', ')} requested changes on ${ref}`)
 
-  const review = JSON.parse(sh('gh', ['api', '--method', 'POST', `${path}/reviews`, '-f', 'event=APPROVE', '-f', `commit_id=${sha}`]))
+  const review = JSON.parse(sh('gh', ['api', '--method', 'POST', `${path}/reviews`, '-f', 'event=APPROVE', '-f', `commit_id=${sha}`, '-f', `body=Daily triage target: ${base}`]))
   if (review.state !== 'APPROVED' || review.commit_id !== sha) throw new Error(`GitHub recorded ${review.state} on ${review.commit_id}`)
   console.log(`${ref}: approved ${sha}. The Babysitter merges it once its checks pass: ${review.html_url}`)
 }

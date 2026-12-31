@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, it, type TestContext } from 'node:test'
+import { triageApproval } from '../server/agents/babysitter/triage-approval.ts'
 import { againPrompt, MAX_AGE_MS, needsMaxi, plan, startPrompt } from '../ops/daily-triage/daily-triage.mjs'
 
 const NOW = Date.parse('2026-12-31T09:00:00Z')
@@ -33,7 +34,7 @@ describe('plan', () => {
     const bot = { author: { __typename: 'Bot', login: 'renovate' } }
     assert.deepEqual(planned(
       [pullRequest(1, { authorAssociation: 'MEMBER' }), pullRequest(2, { isDraft: true }), pullRequest(3, bot), pullRequest(4, held), pullRequest(5, { updatedAt: old })],
-      [issue(6, bot), issue(7, held), issue(8, { createdAt: old }), issue(9, { closedByPullRequestsReferences: { totalCount: 1 } })],
+      [issue(10, { labels: { totalCount: 101, nodes: [] } }), issue(6, bot), issue(7, held), issue(8, { createdAt: old }), issue(9, { closedByPullRequestsReferences: { totalCount: 1 } })],
     ), [])
   })
 
@@ -78,14 +79,14 @@ it('rejects dry-run approval before contacting GitHub', () => {
 })
 
 describe('approve', () => {
-  function approve(t: TestContext, { pr = {}, files = [{ filename: 'src/a.ts' }] as object[], reviews = [] as object[], sha = head } = {}) {
+  function approve(t: TestContext, { pr = {}, files = [{ filename: 'src/a.ts' }] as object[], reviews = [] as object[], totalCount = reviews.length, sha = head } = {}) {
     const dir = mkdtempSync(join(tmpdir(), 'daily-triage-'))
     t.after(() => rmSync(dir, { recursive: true, force: true }))
     mkdirSync(join(dir, 'bin'))
     const reply = (name: string, value: unknown) => writeFileSync(join(dir, name), JSON.stringify(value))
     reply('pr', { state: 'open', draft: false, head: { sha: head }, base: { ref: 'release/1' }, labels: [], ...pr })
     reply('files', { files })
-    reply('reviews', { data: { repository: { pullRequest: { latestOpinionatedReviews: { nodes: reviews } } } } })
+    reply('reviews', { data: { repository: { pullRequest: { latestOpinionatedReviews: { totalCount, nodes: reviews } } } } })
     reply('posted', { state: 'APPROVED', commit_id: head, html_url: 'https://github.com/r' })
     writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/sh
 case "$*" in
@@ -103,7 +104,7 @@ esac
   it('approves exactly the reviewed commit', (t) => {
     const { status, stderr, request } = approve(t)
     assert.equal(status, 0, stderr)
-    assert.equal(request, `api --method POST repos/vite-hub/drop/pulls/1/reviews -f event=APPROVE -f commit_id=${head}`)
+    assert.equal(request, `api --method POST repos/vite-hub/drop/pulls/1/reviews -f event=APPROVE -f commit_id=${head} -f body=Daily triage target: release/1`)
   })
 
   for (const [name, options, message] of [
@@ -113,6 +114,7 @@ esac
     ['a closed PR', { pr: { state: 'closed' } }, /is closed/],
     ['a guarded file renamed away', { files: [{ filename: 'old.txt', previous_filename: '.github/workflows/ci.yml' }] }, /Maxi decides/],
     ['a file list GitHub cut short', { files: Array.from({ length: 300 }, () => ({ filename: 'a.ts' })) }, /first 300/],
+    ['incomplete reviews', { totalCount: 51 }, /review list is incomplete/],
     ['requested changes', { reviews: [{ state: 'CHANGES_REQUESTED', author: { login: 'bob' } }] }, /bob requested changes/],
   ] as const) {
     it(`refuses ${name}`, (t) => {
@@ -155,5 +157,33 @@ describe('a run', () => {
     assert.match(run.stderr, /Could not resolve to a Repository/)
     assert.match(run.stderr, /vite-hub\/down: HTTP 502/)
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')), { 'vite-hub/drop#1': { threadId: 't-new', head, base: 'main' } })
+  })
+})
+
+describe('triage merge gate', () => {
+  const ready = triageApproval(['helper[bot]'])
+  const approval = { user: { login: 'max' }, author_association: 'OWNER', state: 'APPROVED', commit_id: head, body: 'Daily triage target: main' }
+  function check(base: string, reviews: object[], extra = {}) {
+    return ready({
+      head, writers: new Set(['max', 'ann']),
+      snapshot: { pr: { base: { ref: base } }, reviews, ...extra },
+    } as unknown as Parameters<typeof ready>[0])
+  }
+
+  it('requires a new approval after retargeting the same commit', () => {
+    assert.equal(check('main', [approval]), true)
+    assert.notEqual(check('next', [approval]), true)
+    assert.equal(check('next', [approval, { ...approval, body: 'Daily triage target: next' }]), true)
+  })
+
+  it('preserves manual reviews, host repairs, objections and trusted bots', () => {
+    assert.equal(check('next', [{ ...approval, body: '' }]), true)
+    const previous = { ...approval, commit_id: 'old' }
+    assert.notEqual(check('main', [previous]), true)
+    assert.equal(check('main', [previous], { hostHeads: [{ head, parent: 'old' }] }), true)
+    assert.notEqual(check('main', [approval, { ...approval, user: { login: 'ann' }, state: 'CHANGES_REQUESTED' }]), true)
+    assert.notEqual(check('main', [{ ...approval, user: { login: 'outsider' } }]), true)
+    assert.equal(check('main', [], { pr: { user: { login: 'helper', type: 'Bot' } } }), true)
+    assert.notEqual(check('main', [], { pr: { user: { login: 'helper', type: 'User' } } }), true)
   })
 })

@@ -19,6 +19,7 @@ the PR on GitHub. Merging it yourself is not needed.
 - Issues opened more than 14 days ago, PRs without activity for 14 days, drafts, bots, and anything labelled
   `babysitter:skip` start nothing. Neither does an issue that already has a PR.
 - When a PR has new commits or changes target branch, the same thread reviews it again.
+  Daily approvals record the target branch. The merge gate ignores them after a change of target.
 - `approve` refuses a PR that moved past the reviewed commit, that a maintainer requested changes on, or that changes
   CI, a manifest, a lockfile, a dependency patch, install configuration or agent instructions. Maxi decides those.
 - Threads run with Maxi's own access, so these limits guide the agent and do not contain it. The thread reviews
