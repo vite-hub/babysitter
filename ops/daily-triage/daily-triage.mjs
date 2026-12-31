@@ -30,7 +30,7 @@ export function needsMaxi(path) {
 
 const itemFields = 'number url createdAt author { __typename login } labels(first: 20) { nodes { name } }'
 const repositoryFields = `nameWithOwner defaultBranchRef { name }
-  pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${itemFields} updatedAt isDraft authorAssociation headRefOid } }
+  pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${itemFields} updatedAt isDraft authorAssociation baseRefName headRefOid } }
   issues(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${itemFields} closedByPullRequestsReferences(first: 1) { totalCount } } }`
 
 /**
@@ -41,7 +41,7 @@ export function plan(repositories, state, now = Date.now()) {
   const fresh = date => now - Date.parse(date) <= MAX_AGE_MS
   const collect = kind => repositories.flatMap(repository => repository[kind].nodes
     .filter(node => node.author?.__typename === 'User' && !node.labels.nodes.some(label => label.name === 'babysitter:skip'))
-    .map(node => ({ ...node, kind, repository: repository.nameWithOwner, base: repository.defaultBranchRef.name, key: `${repository.nameWithOwner}#${node.number}` })))
+    .map(node => ({ ...node, kind, repository: repository.nameWithOwner, base: node.baseRefName ?? repository.defaultBranchRef.name, key: `${repository.nameWithOwner}#${node.number}` })))
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
 
   const pullRequests = collect('pullRequests').filter(pr => !pr.isDraft && !writers.has(pr.authorAssociation) && fresh(pr.updatedAt)).flatMap((item) => {
@@ -107,8 +107,9 @@ function approve(ref, sha) {
   if (pr.head.sha !== sha) throw new Error(`${ref} is at ${pr.head.sha}, not ${sha}; review that head first`)
   if (pr.labels.some(label => label.name === 'babysitter:skip')) throw new Error(`${ref} has the label babysitter:skip`)
 
-  const files = JSON.parse(sh('gh', ['api', '--paginate', '--slurp', `${path}/files?per_page=100`])).flat()
-  if (files.length !== pr.changed_files) throw new Error(`GitHub listed ${files.length} of ${pr.changed_files} changed files; Maxi decides on ${ref}`)
+  // The PR's own file list follows its head, so a push during this check could hide a file. This one belongs to the commit.
+  const { files } = JSON.parse(sh('gh', ['api', `repos/${repository}/compare/${encodeURIComponent(pr.base.ref)}...${sha}`]))
+  if (files.length >= 300) throw new Error(`Maxi decides on ${ref}, because GitHub lists only its first 300 changed files`)
   const guarded = files.flatMap(file => [file.filename, file.previous_filename ?? '']).filter(needsMaxi)
   if (guarded.length) throw new Error(`Maxi decides on ${ref}, because it changes ${guarded.join(', ')}`)
 
@@ -141,7 +142,8 @@ async function watchedRepositories() {
       process.exitCode = 1
       return error
     })
-    return stdout ? Object.values(JSON.parse(stdout).data ?? {}).filter(Boolean) : []
+    // An outage answers with a page that is not JSON.
+    try { return Object.values(JSON.parse(stdout).data).filter(Boolean) } catch { return [] }
   }))
   return pages.flat()
 }
@@ -149,11 +151,12 @@ async function watchedRepositories() {
 function startThread(item, project, dryRun) {
   const [, repo] = item.repository.split('/')
   const prompt = startPrompt(item, project.remote)
+  // A deleted thread leaves its branch behind, so each start names a new one.
   // The base branch, never the PR head: T3 runs the project's setup script in a new worktree, and that installs dependencies.
   const base = `refs/remotes/${project.remote}/${item.base}`
   const start = ['thread', 'start', project.id, '-', '--title', `${repo}#${item.number}: triage`,
     '--provider', MODEL.provider, '--model', MODEL.model, '--option', `effort=${MODEL.effort}`,
-    '--worktree', `${project.remote}/${item.base}`, '--branch', `t3/triage-${repo}-${item.number}`, '--json']
+    '--worktree', `${project.remote}/${item.base}`, '--branch', `t3/triage-${repo}-${item.number}-${Date.now().toString(36)}`, '--json']
   if (dryRun) {
     console.log(`  would run: t3 ${start.join(' ')}\n${prompt.replace(/^/gm, '    | ')}`)
     return 'dry-run'
