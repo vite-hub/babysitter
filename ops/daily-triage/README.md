@@ -18,13 +18,13 @@ the PR on GitHub. Merging it yourself is not needed.
   An issue that waits past the age limit below gets no thread.
 - Issues opened more than 14 days ago, PRs without activity for 14 days, drafts, bots, and anything labelled
   `babysitter:skip` start nothing. Neither does an issue that already has a PR.
-- When a PR has new commits on a later day, the same thread gets them.
+- When a PR has new commits or changes target branch, the same thread reviews it again.
 - `approve` refuses a PR that moved past the reviewed commit, that a maintainer requested changes on, or that changes
   CI, a manifest, a lockfile, a dependency patch, install configuration or agent instructions. Maxi decides those.
-- Threads run with Maxi's own access, so these limits guide the agent and do not contain it. The prompt has it read
-  the whole diff before it runs any of the contributor's code.
+- Threads run with Maxi's own access, so these limits guide the agent and do not contain it. The thread reviews
+  outside changes statically from the default branch and leaves execution to hosted CI.
 
-State lives in `~/.local/state/daily-triage/state.json`: per item its thread, and for a PR the last head sent there.
+State lives in `~/.local/state/daily-triage/state.json`: per item its thread, and for a PR the last head and target branch sent there.
 
 ## Install
 
@@ -38,4 +38,4 @@ journalctl --user -u daily-triage.service -f
 
 The service runs the script from the `~/vitehub/babysitter` checkout, so pull `main` there after a change.
 
-`node ops/daily-triage/daily-triage.mjs --dry-run` prints the threads it would start and their prompts.
+`node ops/daily-triage/daily-triage.mjs --dry-run` prints the threads it would start and their prompts. The approval command rejects `--dry-run`.
