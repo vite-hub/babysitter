@@ -48,6 +48,14 @@ switch. If you change `BABYSITTER_MODEL` from Sol, the switch is off unless you 
 
 [`.env.example`](.env.example) lists the rest.
 
+## Hold a pull request
+
+Add the `babysitter:skip` label. A labelled PR gets no passes, is never marked ready and never
+merges. Remove the label to resume.
+
+Converting a PR back to draft does not hold it. For a maintainer or a listed bot, on a branch in
+the repository, the worker marks the draft ready again once it is green and merges it.
+
 ## Run your own
 
 Fork this repository and edit `instructions.md` for your reviewer. Then:
