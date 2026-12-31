@@ -30,8 +30,8 @@ export function needsMaxi(path) {
 
 const itemFields = 'number url createdAt author { __typename login } labels(first: 20) { nodes { name } }'
 const repositoryFields = `nameWithOwner defaultBranchRef { name }
-  pullRequests(states: OPEN, first: 50, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${itemFields} updatedAt isDraft authorAssociation baseRefName headRefOid } }
-  issues(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${itemFields} closedByPullRequestsReferences(first: 1) { totalCount } } }`
+  pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ${itemFields} updatedAt isDraft authorAssociation baseRefName headRefOid } }
+  issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes { ${itemFields} closedByPullRequestsReferences(first: 1) { totalCount } } }`
 
 /**
  * The work of one run, PRs first and oldest first: `start` a thread, or `send` a PR's new head to its thread.
