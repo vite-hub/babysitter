@@ -39,11 +39,11 @@ test('passes fill the remote host up to its slots first, then this host', async 
   await assert.rejects(placement.place({ repository: 'o/r', number: 4 }), { name: 'BabysitterPlacementCapacityError' })
 })
 
-test('a pass with a warm workspace prefers this host and goes remote when this host is full', async () => {
-  const { placement, probes } = policy()
-  assert.equal((await placement.place({ repository: 'o/r', number: 1, warm: true })).sandbox, undefined)
-  assert.deepEqual(probes, [])
+test('a repeat pass with a kept workspace also goes remote first, then to this host', async () => {
+  const { placement } = policy()
+  assert.ok((await placement.place({ repository: 'o/r', number: 1, warm: true })).sandbox)
   assert.ok((await placement.place({ repository: 'o/r', number: 2, warm: true })).sandbox)
+  assert.equal((await placement.place({ repository: 'o/r', number: 3, warm: true })).sandbox, undefined)
 })
 
 test('passes run on this host while the remote host is down, without asking it each time', async () => {
@@ -96,10 +96,10 @@ test('release frees the slot once, whether the pass succeeded, failed or was can
 })
 
 test('local release frees a local slot', async () => {
-  const { placement, probes } = policy({ local: 1 })
-  const first = await placement.place({ repository: 'o/r', number: 1, warm: true })
+  const { placement, probes } = policy({ local: 1, hosts: [] })
+  const first = await placement.place({ repository: 'o/r', number: 1 })
   first.release()
-  const second = await placement.place({ repository: 'o/r', number: 2, warm: true })
+  const second = await placement.place({ repository: 'o/r', number: 2 })
   assert.equal(second.sandbox, undefined)
   assert.deepEqual(probes, [])
 })
@@ -107,17 +107,19 @@ test('local release frees a local slot', async () => {
 test('a full local cap skips resource samples across repositories until a pass finishes', async () => {
   let samples = 0
   const { placement } = policy({ localCap: 1, localSlots: () => { samples++; return 4 } })
-  const first = await placement.place({ repository: 'org/core', number: 1, warm: true })
+  const [remote, busy] = [await placement.place({ repository: 'org/app', number: 1 }), await placement.place({ repository: 'org/app', number: 2 })]
+  const first = await placement.place({ repository: 'org/core', number: 1 })
+  assert.equal(first.sandbox, undefined)
+  busy.release()
   assert.equal(await placement.admitted?.(), 3)
-  const other = await placement.place({ repository: 'org/docs', number: 1, warm: true })
+  const other = await placement.place({ repository: 'org/docs', number: 1 })
   assert.ok(other.sandbox)
   assert.equal(samples, 1)
   first.release()
-  const next = await placement.place({ repository: 'org/docs', number: 2, warm: true })
+  const next = await placement.place({ repository: 'org/docs', number: 2 })
   assert.equal(next.sandbox, undefined)
   assert.equal(samples, 2)
-  other.release()
-  next.release()
+  for (const lease of [remote, other, next]) lease.release()
   assert.equal(await placement.admitted?.(), 3)
 })
 
@@ -224,7 +226,9 @@ test('releasing a remote lease also releases what its runtime holds', async () =
 test('slow webhooks under I/O pressure leave existing passes alone and fill only healthy remote slots', async () => {
   let sampled = 0
   const { placement } = policy({ localSlots: () => { sampled++; return 4 }, runtime: () => ({ runtime, sharesHostProvider: true }) })
-  const local = await placement.place({ repository: 'o/r', number: 1, warm: true })
+  const busy = [await placement.place({ repository: 'o/other', number: 1 }), await placement.place({ repository: 'o/other', number: 2 })]
+  const local = await placement.place({ repository: 'o/r', number: 1 })
+  for (const lease of busy) lease.release()
   assert.equal(local.sharesHostProvider, undefined)
   assert.equal(await placement.admitted?.(undefined, true), 3)
   const remote = await placement.place({ repository: 'o/r', number: 2, localPaused: true })

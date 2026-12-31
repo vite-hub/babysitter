@@ -122,9 +122,8 @@ on the host and never go to PostHog. If a write fails, the pass continues.
 ## Run passes on another machine
 
 Set `BABYSITTER_REMOTE_HOSTS` to `user@host:slots` entries, such as `svc-fleet@servarica:2`, and a
-pass that needs a fresh dependency install runs on that host, because each install writes gigabytes to this
-host's disk. When no remote host can take the pass, it runs here. A pass that can reuse the workspace kept
-from the PR's last pass prefers this host. Without the variable, every pass runs here.
+pass runs on that host, because installs, builds and tests write gigabytes to this host's disk. When no
+remote host can take the pass, it runs here. Without the variable, every pass runs here.
 The worker reaches the host over SSH (Tailscale SSH needs no key) and keeps the queue, the checkout and
 the GitHub credentials. The host gets git objects through a mirror under `~/.vitehub-fleet`, installs
 from its own pnpm store into a separate copy per pass, and runs Codex there. Codex reaches the worker's tool endpoint and a model relay

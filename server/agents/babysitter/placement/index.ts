@@ -1,5 +1,5 @@
-// Places each Babysitter pass that needs a fresh install on a remote host reached over (Tailscale)
-// SSH, and on this host when no remote host takes it. This host keeps the queue, the claims and the GitHub
+// Places each Babysitter pass on a remote host reached over (Tailscale) SSH, and on this host when no
+// remote host takes it. This host keeps the queue, the claims and the GitHub
 // credentials; a remote host only runs the provider in a Sandbox. Unset BABYSITTER_REMOTE_HOSTS
 // means no placement at all.
 import { readFileSync, mkdirSync } from 'node:fs'
@@ -61,8 +61,8 @@ export type Placement = BabysitterPlacement & {
 }
 
 /**
- * Remote hosts first, up to their slots and memory, because each fresh install writes gigabytes to this
- * host's disk. A pass whose kept workspace is warm installs nothing here, so it prefers this host.
+ * Remote hosts first, up to their slots and memory, because installs, builds and tests write gigabytes to
+ * this host's disk. That includes a repeat pass on a kept workspace: most of those install again.
  */
 export function createPlacementPolicy(options: PlacementPolicyOptions): Placement {
   const now = options.now ?? Date.now
@@ -137,10 +137,11 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
       const key = `${pass.repository}#${pass.number}`
       const localUntil = localOnly.get(key) ?? 0
       if (localUntil <= now()) localOnly.delete(key)
-      const localFirst = pass.warm || localUntil > now()
-      const kept = localFirst ? await placeLocal(pass) : undefined
-      if (kept) return kept
-      if (localUntil > now()) throw new BabysitterPlacementCapacityError(`this host is full, and ${key} runs only on this host until ${new Date(localUntil).toISOString()} because a remote Box could not reproduce its checkout`)
+      if (localUntil > now()) {
+        const kept = await placeLocal(pass)
+        if (kept) return kept
+        throw new BabysitterPlacementCapacityError(`this host is full, and ${key} runs only on this host until ${new Date(localUntil).toISOString()} because a remote Box could not reproduce its checkout`)
+      }
       const candidates = hosts
         .filter(host => host.active < host.config.slots && host.downUntil <= now())
         .toSorted((left, right) => left.active / left.config.slots - right.active / right.config.slots)
@@ -188,7 +189,7 @@ export function createPlacementPolicy(options: PlacementPolicyOptions): Placemen
         const lease: BabysitterPlacementLease = { sandbox: { runtime }, sharesHostProvider: remote.sharesHostProvider, release: once(() => { host.active--; remote.release?.() }) }
         return lease
       }
-      const fallback = localFirst ? undefined : await placeLocal(pass)
+      const fallback = await placeLocal(pass)
       if (fallback) return fallback
       throw new BabysitterPlacementCapacityError(['this host is full', ...reasons].join('; '))
     },
