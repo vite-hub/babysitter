@@ -30,14 +30,16 @@ export function triageApproval(trustedAuthors: readonly string[]): BabysitterMer
         latest.set(reviewer, review)
     }
 
+    // The preset shows "Needs maintainer approval" on the pull request only for a reason that starts with its own wording.
+    const requirement = `a maintainer's approval of ${head.slice(0, 7)}`
     let approved = false
     for (const [reviewer, review] of latest) {
-      if (review.state === 'CHANGES_REQUESTED') return reviewer + ' requested changes'
+      if (review.state === 'CHANGES_REQUESTED') return `${requirement}: ${reviewer} requested changes`
       if (!eligible.has(review.commit_id ?? review.commit?.oid ?? '')) continue
       const target = pr?.base?.ref ?? pr?.baseRefName
       if (review.body?.startsWith('Daily triage target: ') && (!target || review.body !== 'Daily triage target: ' + target)) continue
       approved = true
     }
-    return approved || 'a maintainer approval for the current head and target branch'
+    return approved || requirement
   }
 }
