@@ -188,14 +188,15 @@ test('admitted never drops below the passes that run', async () => {
   assert.equal(await placement.admitted?.(), 2)
 })
 
-test('the probe admits by memory headroom and refuses low disk, high pressure and missing tools', () => {
+test('the probe admits by memory headroom and refuses low disk, high pressure, missing tools and replaced instructions', () => {
   const limits = { minFreeBytes: 4 * GiB, reserveBytes: 2 * GiB, perPassBytes: 2.5 * GiB, maxMemoryPressure: 10 }
-  const sample = (free: number, memory: number, pressure: number, tools = 'tools-ok') => `/home/svc\n${free}\n${memory}\n${pressure}\n${tools}\n`
+  const sample = (free: number, memory: number, pressure: number, tools = 'tools-ok', instructions = 'instructions-ok') => `/home/svc\n${free}\n${memory}\n${pressure}\n${tools}\n${instructions}\n`
   assert.deepEqual(readProbe(sample(100 * GiB, 9.5 * GiB, 1.2), 0, '', 1, limits, 5), { ok: true, checkedAt: 5, home: '/home/svc', admitted: 1 + 3 })
   assert.equal(readProbe(sample(100 * GiB, 3 * GiB, 0), 0, '', 0, limits, 5).admitted, 0)
   assert.match(readProbe(sample(3 * GiB, 9 * GiB, 0), 0, '', 0, limits, 5).reason!, /disk free/)
   assert.match(readProbe(sample(100 * GiB, 9 * GiB, 12.5), 0, '', 0, limits, 5).reason!, /pressure 12\.5%/)
   assert.match(readProbe(sample(100 * GiB, 9 * GiB, 0, 'tools-missing'), 0, '', 0, limits, 5).reason!, /missing git, codex/)
+  assert.match(readProbe(sample(100 * GiB, 9 * GiB, 0, 'tools-ok', 'instructions-replaced'), 0, '', 0, limits, 5).reason!, /managed_config\.toml sets developer_instructions/)
   assert.deepEqual(readProbe('', 255, 'ssh: Could not resolve hostname', 0, limits, 5), { ok: false, checkedAt: 5, reason: 'ssh: Could not resolve hostname' })
 })
 

@@ -238,6 +238,7 @@ export function probeScript(root: string, keep: readonly string[]) {
     `a=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo); d=/sys/fs/cgroup$(sed -n 's/^0:://p' /proc/self/cgroup); while [ "$d" != /sys/fs/cgroup ] && [ -n "$d" ]; do h=$(cat "$d/memory.high" 2>/dev/null); c=$(cat "$d/memory.current" 2>/dev/null); f=$(awk '$1 == "inactive_file" {print $2}' "$d/memory.stat" 2>/dev/null); case "$h" in ''|max) ;; *) r=$((h - c + \${f:-0})); [ "$r" -lt "$a" ] && a=$r ;; esac; d=$(dirname "$d"); done; echo "$a"`,
     `awk '$1 == "full" { for (i = 2; i <= NF; i++) if ($i ~ /^avg10=/) { sub(/^avg10=/, "", $i); print $i; exit } }' /proc/pressure/memory`,
     `PATH="$HOME/.local/bin:$PATH" command -v git codex pnpm node setsid flock tar >/dev/null && echo tools-ok || echo tools-missing`,
+    `grep -qsE '^[[:space:]]*developer_instructions[[:space:]]*=' /etc/codex/managed_config.toml && echo instructions-replaced || echo instructions-ok`,
     // Boxes that no live pass owns: an earlier process that died, or a pass whose close failed. A Box
     // younger than 10 minutes may belong to a pass that opened after this probe read the live list.
     `stale=" "; for b in "$boxes"/*; do test -d "$b" || continue; n=\${b##*/}; ${others('$n')} && test -n "$(find "$b" -maxdepth 0 -mmin +10)" && stale="$stale$n "; done`,
@@ -250,12 +251,15 @@ export function probeScript(root: string, keep: readonly string[]) {
 
 /** Reads the probe output into a health sample. */
 export function readProbe(stdout: string, code: number, stderr: string, active: number, limits: ProbeLimits, checkedAt: number): HostHealth {
-  const [home, freeText, memoryText, pressureText, tools] = stdout.trim().split('\n')
+  const [home, freeText, memoryText, pressureText, tools, instructions] = stdout.trim().split('\n')
   if (code !== 0 || !home?.startsWith('/')) return { ok: false, checkedAt, reason: stderr.trim().slice(-300) || `exit ${code}` }
   const freeBytes = Number(freeText)
   const availableBytes = Number(memoryText)
   const pressure = Number(pressureText)
   if (tools !== 'tools-ok') return { ok: false, checkedAt, home, reason: 'missing git, codex, pnpm, node, setsid, flock or tar' }
+  // Codex puts the host's managed config above the one a pass brings. On 2027-01-01 ServaRICA got one from
+  // t3os, and its passes ran without the Babysitter's instructions until every budget was spent.
+  if (instructions !== 'instructions-ok') return { ok: false, checkedAt, home, reason: '/etc/codex/managed_config.toml sets developer_instructions, which replaces the instructions of a pass. Move that key to /etc/codex/config.toml.' }
   if (![freeBytes, availableBytes, pressure].every(Number.isFinite)) return { ok: false, checkedAt, home, reason: 'disk or memory probe unavailable' }
   if (freeBytes < limits.minFreeBytes) return { ok: false, checkedAt, home, reason: `only ${Math.round(freeBytes / 1024 ** 2)} MiB disk free` }
   if (pressure > limits.maxMemoryPressure) return { ok: false, checkedAt, home, reason: `memory pressure ${pressure.toFixed(1)}% exceeds ${limits.maxMemoryPressure}%` }
