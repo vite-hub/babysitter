@@ -18,17 +18,22 @@ export function reviewSandbox(cwd: string) {
 }
 
 // Codex speaks HTTP. Its private loopback connects only to the leased model socket.
-const launch = `
-const { connect, createServer } = require('node:net')
+// It also logs every diff it reads to stderr and panics when that pipe is full, so the log goes to a file.
+export const launch = `
 const { spawn } = require('node:child_process')
+const { openSync, readFileSync } = require('node:fs')
+const { connect, createServer } = require('node:net')
 createServer(client => {
   const relay = connect('/model.sock')
   client.on('error', () => relay.destroy())
   relay.on('error', () => client.destroy())
   client.pipe(relay).pipe(client)
 }).listen(8080, '127.0.0.1', () => {
-  spawn('/codex', process.argv.slice(1), { stdio: 'inherit' })
-    .on('exit', code => process.exit(code ?? 1))
+  spawn('/codex', process.argv.slice(1), { stdio: ['inherit', 'inherit', openSync('/tmp/codex.log', 'w')] })
+    .on('exit', (code) => {
+      if (code !== 0) console.error(readFileSync('/tmp/codex.log', 'utf8').slice(-400))
+      process.exit(code ?? 1)
+    })
 })
 `
 
@@ -64,7 +69,10 @@ Trace the behavior promised by the commit and its tests through the whole operat
         signal, timeout: 600_000, maxBuffer: 8 * 1024 * 1024,
       })
       run.child.stdin?.end()
-      const { stdout } = await run
+      const { stdout } = await run.catch((error) => {
+        if (signal.aborted) throw error
+        throw new Error(`The reviewer failed (${error.code ?? error.signal}): ${error.stderr.trim()}`)
+      })
       return stdout.trim()
     }
     finally {
